@@ -88,7 +88,17 @@ namespace MyCalenderSetup
             using (var hash=SHA256.Create())
             using (var input=File.OpenRead(exe))
                 start.EnvironmentVariables["MYCALENDER_HASH"]=BitConverter.ToString(hash.ComputeHash(input)).Replace("-","");
-            var process=Process.Start(start);
+            // Framework's redirected input writer inherits the console preamble, which
+            // Windows PowerShell interprets as part of the first command.
+            var encoding=Console.InputEncoding;
+            bool change=encoding.GetPreamble().Length!=0;
+            Process process;
+            try
+            {
+                if (change) Console.InputEncoding=new System.Text.UTF8Encoding(false);
+                process=Process.Start(start);
+            }
+            finally { if (change) Console.InputEncoding=encoding; }
             using (var source=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("finish")))
             using (var writer=process.StandardInput)
             {
