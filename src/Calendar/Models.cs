@@ -101,6 +101,8 @@ internal sealed record StickyNote
 {
     public Guid Id { get; init; } = Guid.NewGuid();
     public string Text { get; init; } = "";
+    public int[] CheckedLines { get; init; } = [];
+    public bool Pinned { get; init; }
     public bool Hidden { get; init; }
     public double? Left { get; init; }
     public double? Top { get; init; }

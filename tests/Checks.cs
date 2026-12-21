@@ -4,6 +4,7 @@ using System.Linq;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -267,10 +268,48 @@ public partial class MainWindow
         Check(Storage.Parse<Agenda>(sample).Notes.Single().Text=="旧便签","legacy note");
         NewNote();
         var first=agenda.Notes.Single().Id;
-        noteViews[first].Body.Text="整理资料";
+        var sticky=noteViews[first];
+        Snapshot(sticky.Sheet,"empty-note");
+        Check(Controls<TextBlock>(sticky.Sheet).Any(t=>t.Text=="双击这里开始编辑。") &&
+            sticky.Body.Text=="","note placeholder");
+        sticky.Body.EditLast();
+        sticky.Sheet.UpdateLayout();
+        var line=Controls<TextBox>(sticky.Body).Single();
+        line.Text="整理资料";
+        Check(Controls<CheckBox>(sticky.Body).First().IsEnabled,"typed row can be checked immediately");
+        line.CaretIndex=line.Text.Length;
+        Check(SaveNote() && Controls<TextBox>(sticky.Body).Single()==line && line.CaretIndex==4,"autosave keeps caret");
+        sticky.Body.InsertLines("\r\n复习第二章\n周五交作业");
+        sticky.Body.EndEdit();
+        sticky.Sheet.UpdateLayout();
+        var check=Controls<CheckBox>(sticky.Body).ElementAt(1);
+        check.IsChecked=true;
+        check.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        sticky.Pin.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(SaveNote() && agenda.Notes[0].Pinned && agenda.Notes[0].CheckedLines.SequenceEqual(new[]{1}),"note completion and pin");
+        Check(sticky.Body.Text=="整理资料\r\n复习第二章\r\n周五交作业","paste rows");
+        var firstText=sticky.Body.Text;
+        void Press(Key key) => line.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
+            PresentationSource.FromVisual(line),0,key) { RoutedEvent=Keyboard.PreviewKeyDownEvent });
+        sticky.Body.EditRow(1);
+        line.CaretIndex=0;
+        Press(Key.Enter);
+        Check(SaveNote() && sticky.Body.CheckedLines.SequenceEqual(new[]{2}) &&
+            sticky.Body.Text=="整理资料\r\n\r\n复习第二章\r\n周五交作业","insert before checked item");
+        sticky.Body.EditRow(1);
+        Press(Key.Back);
+        sticky.Body.EndEdit();
+        Check(SaveNote() && sticky.Body.Text==firstText && sticky.Body.CheckedLines.SequenceEqual(new[]{1}),
+            "delete empty row without losing completion");
+        ChangeNote(first,true);
+        ChangeNote(first,false);
+        Check(noteViews[first].Sheet.Topmost && noteViews[first].Body.CheckedLines.SequenceEqual(new[]{1}),
+            "reopen pinned checklist");
         NewNote();
         var second=agenda.Notes.Last().Id;
-        noteViews[second].Body.Text="第二张";
+        noteViews[second].Body.EditLast();
+        noteViews[second].Sheet.UpdateLayout();
+        Controls<TextBox>(noteViews[second].Body).Single().Text="第二张";
         Check(SaveNote() && cells.All(p=>p.Value.Child==initial[p.Key]) &&
             Storage.Parse<Agenda>(Storage.Items).Notes[1].Text=="第二张","notes without grid refresh");
         Snapshot(noteViews[first].Sheet,"note");
@@ -288,11 +327,14 @@ public partial class MainWindow
         ChangeNote(first,true,true);
         Check(agenda.Notes.Single().Id==second,"delete note");
         Undo();
-        Check(agenda.Notes.Count==2 && noteViews[first].Body.Text=="整理资料","note undo");
+        Check(agenda.Notes.Count==2 && noteViews[first].Body.Text==firstText && noteViews[first].Sheet.Topmost &&
+            noteViews[first].Body.CheckedLines.SequenceEqual(new[]{1}),"note undo");
         var archive=agenda with {Tints=new Dictionary<DateTime,string>{{day,"#445566"}}};
         Storage.Save(sample,archive,backup:false);
         var restored=Storage.Parse<Agenda>(sample);
-        Check(restored.Notes.SequenceEqual(archive.Notes) && restored.Tasks.Count==2 && restored.Tints[day]=="#445566","portable archive");
+        Check(restored.Notes.Count==2 && restored.Notes[0].Text==firstText && restored.Notes[0].Pinned &&
+            restored.Notes[0].CheckedLines.SequenceEqual(new[]{1}) && restored.Notes[1].Text=="第二张" &&
+            restored.Tasks.Count==2 && restored.Tints[day]=="#445566","portable archive");
         var bad=Path.Combine(Storage.Folder,"bad.json");
         Storage.Save(bad,new Settings { Gap=-1 });
         try { Storage.Parse<Settings>(bad); throw new Exception("Invalid settings accepted"); }

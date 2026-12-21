@@ -4,6 +4,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using static MyCalender.UI;
@@ -12,7 +13,7 @@ namespace MyCalender;
 
 public partial class MainWindow
 {
-    private sealed record NoteView(Window Sheet,TextBox Body,StackPanel Dates);
+    private sealed record NoteView(Window Sheet,NoteList Body,StackPanel Dates,Button Pin);
     private readonly Dictionary<Guid,NoteView> noteViews=[];
     private readonly DispatcherTimer noteDelay=new() { Interval=TimeSpan.FromMilliseconds(650) };
     private bool updatingNotes;
@@ -37,12 +38,7 @@ public partial class MainWindow
     private void RevealNote(Guid id)
     {
         if(!prefs.Notes) { prefs.Notes=true; DelaySettings(); UpdateNotes(); }
-        if(noteViews.TryGetValue(id,out var view))
-        {
-            view.Sheet.Activate();
-            view.Body.Focus();
-            view.Body.CaretIndex=view.Body.Text.Length;
-        }
+        if(noteViews.TryGetValue(id,out var view)) view.Sheet.Activate();
     }
 
     private bool ChangeNote(Guid id,bool hidden,bool delete=false)
@@ -57,21 +53,68 @@ public partial class MainWindow
         return Commit(agenda with { Notes=notes });
     }
 
+    private static void SetPin(Window sheet,Button pin,bool pinned)
+    {
+        sheet.Topmost=pinned;
+        ((System.Windows.Shapes.Path)pin.Content).Fill=pinned ? pin.Foreground : Brushes.Transparent;
+        pin.ToolTip=pinned ? "取消置顶" : "置顶便签";
+    }
+
     private NoteView CreateNote(Guid id)
     {
-        var sheet=Sheet(this,"便签",246,264);
+        var sheet=Sheet(this,"便签",218,322);
         sheet.WindowStartupLocation=WindowStartupLocation.Manual;
         sheet.ShowActivated=false;
-        var frame=Frame(sheet,"便签",Button("×",()=>ChangeNote(id,true),"隐藏便签"));
-        frame.Margin=new Thickness(10,6,10,10);
+        sheet.BorderThickness=new Thickness(0);
+        var frame=new DockPanel();
+        sheet.Content=frame;
+        var bar=new Grid { Height=32, Background=Paint("#809AAC",.25) };
+        bar.MouseLeftButtonDown+=(_,e)=>{ if(e.LeftButton==MouseButtonState.Pressed) sheet.DragMove(); };
+        DockPanel.SetDock(bar,Dock.Top);
+        frame.Children.Add(bar);
+        var pin=new Button { HorizontalAlignment=HorizontalAlignment.Left,
+            Content=new System.Windows.Shapes.Path { Stroke=Brushes.White,StrokeThickness=1.15,
+                Data=Geometry.Parse("M2,1 H12 M4,1 V7 L2,9 V10 H12 V9 L10,7 V1 Z M7,10 V14") } };
+        pin.Click+=(_,_)=>{
+            SetPin(sheet,pin,!sheet.Topmost);
+            Changed();
+        };
+        var gear=new Button { Content="\uE713",ToolTip="便签菜单",HorizontalAlignment=HorizontalAlignment.Right };
+        gear.Click+=(_,_)=>{
+            var menu=new ContextMenu { PlacementTarget=gear, Placement=PlacementMode.Bottom, HorizontalOffset=-124 };
+            MenuItem(menu,"新建便签",NewNote);
+            MenuItem(menu,"便签设置",()=>Preferences(3));
+            MenuItem(menu,"便签管理",ManageNotes);
+            menu.Items.Add(new Separator());
+            MenuItem(menu,"隐藏这张便签",()=>ChangeNote(id,true));
+            menu.IsOpen=true;
+        };
+        foreach(var button in new[]{pin,gear})
+        {
+            button.FontFamily=new FontFamily("Segoe MDL2 Assets");
+            button.Width=button.Height=32;
+            button.HorizontalContentAlignment=HorizontalAlignment.Center;
+            button.FontSize=14;
+            button.Padding=new Thickness(0);
+            bar.Children.Add(button);
+        }
+        var body=new NoteList(Changed);
+        var paper=new DockPanel { Background=Brushes.Transparent,Margin=new Thickness(4,3,4,5) };
+        frame.Children.Add(paper);
         var dates=new StackPanel();
         var header=new ScrollViewer { Content=dates,MaxHeight=84,VerticalScrollBarVisibility=ScrollBarVisibility.Auto };
         DockPanel.SetDock(header,Dock.Top);
-        frame.Children.Add(header);
-        var body=new TextBox { TextWrapping=TextWrapping.Wrap,AcceptsReturn=true,
-            VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Padding=new Thickness(0,4,0,0),
-            Background=Brushes.Transparent,BorderThickness=new Thickness(0) };
-        frame.Children.Add(body);
+        paper.Children.Add(header);
+        var scroll=new ScrollViewer { Content=body,Background=Brushes.Transparent,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled };
+        paper.Children.Add(scroll);
+        body.VerticalAlignment=VerticalAlignment.Top;
+        scroll.PreviewMouseLeftButtonDown+=(_,e)=>{
+            var point=e.GetPosition(body);
+            if(point.Y<body.ActualHeight || point.X>=body.ActualWidth) return;
+            body.EndEdit();
+            if(e.ClickCount==2) { body.EditLast(); e.Handled=true; }
+        };
         void Changed()
         {
             if(updatingNotes || closing) return;
@@ -79,7 +122,6 @@ public partial class MainWindow
             noteDelay.Stop();
             noteDelay.Start();
         }
-        body.TextChanged+=(_,_)=>Changed();
         sheet.LocationChanged+=(_,_)=>Changed();
         sheet.Closing+=(_,e)=>
         {
@@ -87,15 +129,19 @@ public partial class MainWindow
             e.Cancel=true;
             Dispatcher.InvokeAsync(()=>ChangeNote(id,true));
         };
-        return new NoteView(sheet,body,dates);
+        return new NoteView(sheet,body,dates,pin);
     }
 
     private bool SaveNote()
     {
         if(!notesDirty || closing) return true;
         noteDelay.Stop();
-        var notes=agenda.Notes.Select(n=>noteViews.TryGetValue(n.Id,out var v)
-            ? n with { Text=v.Body.Text,Left=v.Sheet.Left,Top=v.Sheet.Top } : n).ToList();
+        var notes=agenda.Notes.Select(n=>{
+            if(!noteViews.TryGetValue(n.Id,out var v)) return n;
+            var done=v.Body.CheckedLines;
+            return n with { Text=v.Body.Text,Left=v.Sheet.Left,Top=v.Sheet.Top,Pinned=v.Sheet.Topmost,
+                CheckedLines=n.CheckedLines.SequenceEqual(done) ? n.CheckedLines : done };
+        }).ToList();
         notesDirty=false;
         if(notes.SequenceEqual(agenda.Notes) || Commit(agenda with { Notes=notes })) return true;
         notesDirty=true;
@@ -123,7 +169,8 @@ public partial class MainWindow
                 var sheet=view.Sheet;
                 if(create || !notesDirty)
                 {
-                    if(view.Body.Text!=note.Text) view.Body.Text=note.Text;
+                    view.Body.Load(note);
+                    SetPin(sheet,view.Pin,note.Pinned);
                     var offset=(i%6)*24;
                     double x=note.Left ?? (i==0 ? prefs.NoteLeft : null) ?? Left+ActualWidth-sheet.Width-offset;
                     double y=note.Top ?? (i==0 ? prefs.NoteTop : null) ?? Top+52+offset;
@@ -133,15 +180,18 @@ public partial class MainWindow
                     sheet.Left=Clamp(x,area.Left/dpi,area.Right/dpi-sheet.Width);
                     sheet.Top=Clamp(y,area.Top/dpi,area.Bottom/dpi-sheet.Height);
                 }
-                sheet.Background=Paint(prefs.NoteColor,Math.Max(.05,prefs.NoteShade/100.0));
-                view.Body.FontSize=prefs.NoteSize;
+                var paper=Paint(prefs.NoteColor,Math.Max(.05,prefs.NoteShade/100.0));
+                sheet.Background=paper;
+                var color=paper.Color;
+                var ink=color.R*.299+color.G*.587+color.B*.114>155 ? Paint("#343638") : Brushes.White;
+                view.Body.Format(prefs.NoteSize,ink);
                 view.Dates.Children.Clear();
                 if(i==0)
                     foreach(var task in agenda.Tasks.Where(t=>t.Countdown && !t.Done).OrderBy(t=>t.Date))
                     {
                         int days=(task.Date-today).Days;
                         string left=days==0 ? "今天" : days<0 ? $"已过 {-days} 天" : $"还有 {days} 天";
-                        view.Dates.Children.Add(Label(task.Title+"  ·  "+left,13,Accent));
+                        view.Dates.Children.Add(Label(task.Title+"  ·  "+left,13,ink));
                     }
                 if(!sheet.IsVisible) sheet.Show();
             }

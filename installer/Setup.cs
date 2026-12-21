@@ -16,6 +16,8 @@ namespace MyCalenderSetup
         readonly TextBox data;
         readonly Button install;
         readonly CheckBox launch;
+        readonly CheckBox shortcut;
+        bool installing;
 
         [STAThread]
         static void Main()
@@ -44,17 +46,19 @@ namespace MyCalenderSetup
             ForeColor = Color.White;
             Controls.Add(new Label {Text="MyCalender", Font=new Font(Font.FontFamily,18,FontStyle.Bold),
                 Location=new Point(24,18), AutoSize=true});
-            program = PathInput("程序目录（选择空文件夹）",74,
+            program = PathInput("程序目录（空文件夹，不存在时自动创建）",74,
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","MyCalender"));
             data = PathInput("数据目录（可选择已有的 MyCalender 数据）",158,
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),"MyCalender"));
-            launch = new CheckBox {Text="安装后启动", Location=new Point(28,272),AutoSize=true, Checked=true};
+            shortcut = new CheckBox {Text="创建桌面快捷方式", Location=new Point(28,272),AutoSize=true, Checked=true};
+            Controls.Add(shortcut);
+            launch = new CheckBox {Text="安装后启动", Location=new Point(214,272),AutoSize=true, Checked=true};
             Controls.Add(launch);
             install = new Button {Text="安装",Location=new Point(410,260),Size=new Size(120,42),
                 FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(22,105,86)};
             install.Click += StartInstall;
             Controls.Add(install);
-            FormClosing += (s,e) => e.Cancel = !install.Enabled;
+            FormClosing += (s,e) => e.Cancel = installing;
         }
 
         TextBox PathInput(string label, int y, string initial)
@@ -64,18 +68,36 @@ namespace MyCalenderSetup
             var browse = new Button {Text="选择…",FlatStyle=FlatStyle.Flat,Location=new Point(453,y+26),Size=new Size(77,32)};
             browse.Click += delegate
             {
-                using (var picker = new FolderBrowserDialog {Description=label,SelectedPath=box.Text})
-                    if (picker.ShowDialog(this)==DialogResult.OK) box.Text=picker.SelectedPath;
+                using (var picker = new FolderBrowserDialog {Description=label,SelectedPath=box.Text,ShowNewFolderButton=false})
+                    if (picker.ShowDialog(this)==DialogResult.OK)
+                    {
+                        try { box.Text=SelectFolder(picker.SelectedPath,box==data); }
+                        catch(Exception error) { MessageBox.Show(this,error.Message,"请选择可访问的目录"); }
+                    }
             };
             Controls.Add(box);
             Controls.Add(browse);
             return box;
         }
 
+        public static string SelectFolder(string path,bool existingData)
+        {
+            if (existingData && IsCalendar(path)) return path;
+            var dir=new DirectoryInfo(path);
+            return dir.Parent==null || (!dir.Name.Equals("MyCalender",StringComparison.OrdinalIgnoreCase)
+                && Directory.EnumerateFileSystemEntries(path).Any()) ? Path.Combine(path,"MyCalender") : path;
+        }
+
+        static bool IsCalendar(string path)
+        {
+            return File.Exists(Path.Combine(path,"tasks.json")) || File.Exists(Path.Combine(path,"settings.json"));
+        }
+
         async void StartInstall(object sender, EventArgs e)
         {
             string target=program.Text.Trim(), folder=data.Text.Trim();
-            install.Enabled=false;
+            installing=true;
+            Enabled=false;
             install.Text="安装中…";
             try
             {
@@ -89,20 +111,28 @@ namespace MyCalenderSetup
             finally
             {
                 install.Text="安装";
-                install.Enabled=true;
+                Enabled=true;
+                installing=false;
             }
+            string result="安装已完成。\n\n程序目录\n"+target+"\n\n数据目录\n"+folder;
+            if (shortcut.Checked)
+            {
+                try { Shortcut.Create(Shortcut.Desktop,target); result+="\n\n已创建桌面快捷方式。"; }
+                catch(Exception error) { result+="\n\n未创建快捷方式。"+error.Message; }
+            }
+            MessageBox.Show(this,result,"MyCalender 安装完成",MessageBoxButtons.OK,MessageBoxIcon.Information);
             if (launch.Checked)
             {
                 try { Process.Start(Path.Combine(target,"MyCalender.exe")); }
                 catch(Exception error) {MessageBox.Show(this,error.Message,"已安装，请手动启动");}
             }
-            else MessageBox.Show(this,"已安装到 "+target,"MyCalender");
             Close();
         }
 
         static string Normalize(string path)
         {
-            if (!Path.IsPathRooted(path) || string.IsNullOrWhiteSpace(Path.GetFileName(path.TrimEnd('\\','/'))))
+            if (string.IsNullOrWhiteSpace(path) || !Path.IsPathRooted(path) || Path.GetPathRoot(path).Length<3 ||
+                new DirectoryInfo(path).Parent==null)
                 throw new IOException("请指定盘符下的文件夹。");
             return Path.GetFullPath(path).TrimEnd('\\','/')+"\\";
         }
@@ -115,15 +145,15 @@ namespace MyCalenderSetup
                 throw new IOException("程序和数据请选择两个互相独立的文件夹。");
             if (Directory.Exists(target) && Directory.EnumerateFileSystemEntries(target).Any())
                 throw new IOException("程序目录已有文件，请选择新的空目录。");
-            Directory.CreateDirectory(folder);
-            if (Directory.EnumerateFileSystemEntries(folder).Any() &&
-                !File.Exists(Path.Combine(folder,"tasks.json")) && !File.Exists(Path.Combine(folder,"settings.json")))
+            bool newData=!Directory.Exists(folder), newProgram=!Directory.Exists(target);
+            if (!newData && Directory.EnumerateFileSystemEntries(folder).Any() && !IsCalendar(folder))
                 throw new IOException("数据目录请选择空文件夹或已有的 MyCalender 数据目录。");
-            using (File.Create(Path.Combine(folder,Guid.NewGuid().ToString("N")),4096,FileOptions.DeleteOnClose)) {}
-            Directory.CreateDirectory(target);
             var files=new System.Collections.Generic.List<string>();
             try
             {
+                Directory.CreateDirectory(folder);
+                using (File.Create(Path.Combine(folder,Guid.NewGuid().ToString("N")),4096,FileOptions.DeleteOnClose)) {}
+                Directory.CreateDirectory(target);
                 using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("package"))
                 using(var zip=new ZipArchive(stream,ZipArchiveMode.Read))
                 {
@@ -149,10 +179,16 @@ namespace MyCalenderSetup
             catch
             {
                 foreach(string file in files) File.Delete(file);
-                foreach(string dir in Directory.GetDirectories(target,"*",SearchOption.AllDirectories).OrderByDescending(d=>d.Length))
-                    if(!Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir);
+                if(files.Count>0) RemoveEmpty(Path.Combine(target,"Holidays"));
+                if(newProgram) RemoveEmpty(target);
+                if(newData) RemoveEmpty(folder);
                 throw;
             }
+        }
+
+        static void RemoveEmpty(string path)
+        {
+            if (Directory.Exists(path) && !Directory.EnumerateFileSystemEntries(path).Any()) Directory.Delete(path);
         }
     }
 }

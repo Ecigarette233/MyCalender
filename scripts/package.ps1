@@ -10,6 +10,14 @@ if ($LASTEXITCODE) { throw 'Publish failed' }
 Copy-Item LICENSE $stage
 if (!(Test-Path "$stage/THIRD-PARTY-NOTICES.TXT")) { throw 'Missing dependency notices' }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
+$compiler = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+$manifest = "$stage.txt"
+Get-ChildItem -LiteralPath $stage -File -Recurse | ForEach-Object {
+    $_.FullName.Substring($stage.Length+1)
+} | Set-Content -LiteralPath $manifest -Encoding UTF8
+& $compiler /nologo /target:winexe /platform:x64 /codepage:65001 /optimize /r:Microsoft.VisualBasic.dll /win32icon:src\Assets\MyCalender.ico "/resource:$manifest,files" "/out:$stage\Uninstall.exe" installer\Uninstall.cs installer\Shortcut.cs
+if ($LASTEXITCODE) { throw 'Uninstaller compilation failed' }
+Remove-Item -LiteralPath $manifest
 $zip = "$stage.zip"
 $compression = [IO.Compression.CompressionLevel]::Optimal
 if ([Enum]::IsDefined([IO.Compression.CompressionLevel],'SmallestSize')) {
@@ -20,7 +28,7 @@ $exe = Join-Path $dest 'MyCalender-Setup-x64.exe'
 $version = [Reflection.AssemblyName]::GetAssemblyName("$stage\MyCalender.exe").Version
 $metadata = Join-Path $stage 'Version.cs'
 '[assembly: System.Reflection.AssemblyVersion("{0}")]' -f $version | Set-Content -LiteralPath $metadata -Encoding Ascii
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /codepage:65001 /optimize /r:System.IO.Compression.dll /win32icon:src\Assets\MyCalender.ico "/resource:$zip,package" "/out:$exe" installer\Setup.cs $metadata
+& $compiler /nologo /target:winexe /platform:x64 /codepage:65001 /optimize /r:System.IO.Compression.dll /win32icon:src\Assets\MyCalender.ico "/resource:$zip,package" "/out:$exe" installer\Setup.cs installer\Shortcut.cs $metadata
 if ($LASTEXITCODE) {throw 'Installer compilation failed'}
 $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
 "$hash  MyCalender-Setup-x64.exe" | Set-Content "$exe.sha256" -Encoding Ascii

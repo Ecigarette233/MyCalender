@@ -9,6 +9,7 @@ MyCalender is a Windows desktop process with a WPF UI and a local JSON store. Th
 | `src/Calendar/TaskIndex.cs` | Group single tasks by day, evaluate recurrence on demand and compare visible days |
 | `src/Calendar/Actions.cs` and `CalendarView.cs` | Save changes, undo and redo, render cells, drag and drop |
 | `src/Views` | Main window, editor, schedule form, preferences, notes, menus and search |
+| `src/Views/Notes.cs` and `NoteList.cs` | Note windows and delayed saves, checklist rows and a single reusable editor per note |
 | `src/Services` | Local storage, public holiday retrieval, reminder timing and native window behavior |
 | `installer` and `scripts` | Folder validation, deployment and packaging |
 | `tests` | Repeatable desktop and installer checks |
@@ -26,4 +27,10 @@ The WPF window is a partial class split by interaction. The calendar rules, inde
 
 `data.path` selects the data directory. `settings.json` holds machine preferences. `tasks.json` and menu exports use the same schema. Version 3 stores `Tasks`, `Notes` and `Tints`. The reader converts the legacy `Note` field into one note. Dates use `yyyy-MM-dd`. Future versions are rejected. Preserve compatibility fixtures when changing the schema.
 
+Each note stores one item per line in `Text`. The optional `CheckedLines` array contains zero-based line numbers. `Pinned` controls whether the window stays on top. Missing fields default to an empty array and false. The editor tracks completion on each row and recomputes indices at save time.
+
 The current format stores local calendar times without a timezone. Exported JSON is readable and unencrypted. The local backup is a single previous version, not an archive history. A manual import replaces the agenda after confirmation. Holiday updates never require a task upload.
+
+## Installation
+
+Packaging embeds a list of published program files in the uninstaller. Setup creates the selected directories and writes the data location to `data.path`. Uninstall checks the desktop shortcut target before removing it. Removing data requires a separate confirmation and a check against the current path. Cleanup uses specific file names and leaves unrelated files in place.

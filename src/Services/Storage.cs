@@ -115,7 +115,7 @@ internal static class Storage
         {
             if (a.Version > 3) throw new InvalidDataException("请使用新版MyCalender打开此文件。");
             if (a.Tasks == null || a.Notes == null || a.Tints == null ||
-                a.Notes.Any(n=>n==null || n.Text==null || n.Id==Guid.Empty ||
+                a.Notes.Any(n=>n==null || n.Text==null || n.Id==Guid.Empty || n.CheckedLines==null ||
                     Math.Abs(n.Left??0)>1000000 || Math.Abs(n.Top??0)>1000000) ||
                 a.Notes.Select(n=>n.Id).Distinct().Count()!=a.Notes.Count ||
                 a.Tasks.Any(t => t == null || t.Date == default || string.IsNullOrWhiteSpace(t.Title) ||
