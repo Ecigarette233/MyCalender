@@ -10,7 +10,8 @@ MyCalender is a Windows desktop process with a WPF UI and a local JSON store. Th
 | `src/Calendar/Actions.cs` and `CalendarView.cs` | Save changes, undo and redo, render cells, drag and drop |
 | `src/Views` | Main window, editor, schedule form, preferences, notes, menus and search |
 | `src/Views/Notes.cs` and `NoteList.cs` | Note windows and delayed saves, checklist rows and a single reusable editor per note |
-| `src/Views/BatchEditor.cs` | Validate rows and add independent tasks in one undoable commit |
+| `src/Views/BatchEditor.cs` and `Templates.cs` | Configure reusable columns and defaults, validate rows and save a batch in one undoable commit |
+| `src/Views/Countdowns.cs` | Display standalone goals and derive linked cards from unfinished tasks |
 | `src/Services/Updates.cs` | Fetch a stable release tag from the project repository and compare numeric versions |
 | `src/Services` | Local storage, public holiday retrieval, reminder timing and native window behavior |
 | `installer` and `scripts` | Folder validation, deployment and packaging |
@@ -27,12 +28,14 @@ The WPF window is a partial class split by interaction. The calendar rules, inde
 
 ## File contract
 
-`data.path` selects the data directory. `settings.json` holds machine preferences. `tasks.json` and menu exports use the same schema. Version 3 stores `Tasks`, `Notes` and `Tints`. The reader converts the legacy `Note` field into one note. Dates use `yyyy-MM-dd`. Future versions are rejected. Preserve compatibility fixtures when changing the schema.
+`data.path` selects the data directory. `settings.json` holds machine preferences. `tasks.json` and menu exports use the same schema. Version 4 adds `Templates` and standalone `Goals` to `Tasks`, `Notes` and `Tints`. A linked countdown stores its style on the task itself. The reader converts the legacy `Note` field into one note. Older calendars upgrade on save. Dates use `yyyy-MM-dd`. Future versions are rejected. Preserve compatibility fixtures when changing the schema.
 
 Each note stores one item per line in `Text`. The optional `CheckedLines` array contains zero-based line numbers. `Pinned` controls whether the window stays on top. Missing fields default to an empty array and false. The editor tracks completion on each row and recomputes indices at save time.
 
 The current format stores local calendar times without a timezone. Exported JSON is readable and unencrypted. The local backup is a single previous version, not an archive history. A manual import replaces the agenda after confirmation. Holiday updates never require a task upload.
 
 ## Installation
+
+Installed builds check GitHub for stable tags. After explicit consent, the app downloads the installer and checksum for the same tag, checks SHA-256 and assembly version, then starts the installer and exits. The checksum detects corruption but shares the same trust boundary as the release. The installer waits for exit, acquires the app mutex, stages files in the installation directory and replaces only package entries. If a replacement fails, it restores previous files in reverse order. The restarted app removes the temporary installer. There is no background service. An interrupted power supply may still require a manual repair.
 
 Packaging embeds a list of published program files in the uninstaller. Setup creates the selected directories and writes the data location to `data.path`. Uninstall checks the desktop shortcut target before removing it. Removing data requires a separate confirmation and a check against the current path. Cleanup uses specific file names and leaves unrelated files in place.

@@ -42,10 +42,10 @@ public partial class MainWindow : Window
         Top = prefs.Top ?? area.Top + (area.Height - Height)/2;
         saveDelay.Tick += (_,_) => SaveSettings();
         clock.Tick += (_,_) => Tick();
-        holidays.Changed += () => { if (!closing) { Render(); Schedule(); } };
+        holidays.Changed += () => { if (!closing) { Render(); Schedule(); UpdateGoals(); } };
         Loaded += Ready;
         DpiChanged += (_,_) => { if (IsLoaded) Render(); };
-        SizeChanged += (_,_) => RememberBounds();
+        SizeChanged += (_,_) => { UpdateHeader(); RememberBounds(); };
         LocationChanged += (_,_) => RememberBounds();
     }
 
@@ -93,10 +93,57 @@ public partial class MainWindow : Window
             return;
         }
         var owner=manual ?? this;
-        if (MessageBox.Show(owner,$"发现新版本 {Updates.Tag(latest)}，当前版本为 {Updates.Tag(Updates.Current)}。\n是否打开 GitHub 下载页？",
-            "MyCalender 更新",MessageBoxButton.YesNo,MessageBoxImage.Information)!=MessageBoxResult.Yes) return;
-        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Updates.Releases) { UseShellExecute=true }); }
-        catch (Win32Exception) { MessageBox.Show(owner,Updates.Releases,"请用浏览器打开"); }
+        if(!owner.IsVisible || OwnedWindows.Cast<Window>().Any(w=>w.IsVisible && w!=manual &&
+            !noteViews.Values.Any(n=>n.Sheet==w) && !goalViews.ContainsValue(w))) return;
+        ShowUpdate(owner,latest,Updates.Installed);
+    }
+
+    private void ShowUpdate(Window owner,Version latest,bool installed)
+    {
+        var dialog=UI.Sheet(owner,"发现新版本 "+Updates.Tag(latest),380,182);
+        var frame=UI.Frame(dialog,dialog.Title);
+        var status=UI.Label(installed ? "更新后将自动重启 MyCalender，保留日历、便签和设置。" : "当前为开发版，请前往 GitHub 下载最新安装包。",13,UI.Muted);
+        status.TextWrapping=TextWrapping.Wrap;
+        var buttons=new StackPanel { Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right };
+        var defer=UI.Button("稍后",dialog.Close);
+        var accept=new Button { Content=installed ? "立即更新" : "打开下载页",Background=UI.Primary,Margin=new Thickness(10,0,0,0) };
+        buttons.Children.Add(defer);
+        buttons.Children.Add(accept);
+        DockPanel.SetDock(buttons,Dock.Bottom);
+        frame.Children.Add(buttons);
+        frame.Children.Add(status);
+        bool busy=false;
+        dialog.Closing+=(_,e)=>e.Cancel=busy && !closing;
+        accept.Click+=async (_,_)=>{
+            if(!installed)
+            {
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Updates.Releases) { UseShellExecute=true }); dialog.Close(); }
+                catch (Win32Exception) { status.Text=Updates.Releases; }
+                return;
+            }
+            if(!SaveNote() || !SaveSettings()) return;
+            busy=true;
+            buttons.IsEnabled=false;
+            status.Text="正在下载并校验安装包…";
+            try
+            {
+                var bytes=await Updates.Download(latest);
+                if (closing || !dialog.IsVisible) return;
+                if (!SaveNote() || !SaveSettings()) { status.Text="请先保存更改，再重试。"; return; }
+                Updates.Start(bytes,latest);
+                busy=false;
+                dialog.Close();
+                Close();
+            }
+            catch(Exception error)
+            {
+                status.Text="更新未完成，当前版本仍可使用。\n"+error.Message;
+                status.ToolTip=error.Message;
+                accept.Content="重试";
+            }
+            finally { busy=false; buttons.IsEnabled=true; }
+        };
+        dialog.ShowDialog();
     }
 
     private void Restore()
@@ -113,6 +160,7 @@ public partial class MainWindow : Window
         Render();
         SetTools(!prefs.AutoHide || Bar.IsMouseOver);
         UpdateNotes();
+        UpdateGoals();
         Schedule();
     }
 

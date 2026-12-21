@@ -10,6 +10,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (e.Args is ["--updated",var id] && Guid.TryParseExact(id,"N",out var token)) _=Updates.Cleanup(token);
         mutex = new Mutex(true, @"Local\MyCalender.Desktop", out bool first);
         if (!first)
         {

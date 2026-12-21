@@ -27,12 +27,14 @@ internal static class Checks
             var root=Path.Combine(AppContext.BaseDirectory,"checks",Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
             if (args.Length==0) Run(root);
-            else if (args.Single()=="--check-updates")
+            else if (args[0]=="--check-updates")
             {
                 var latest=Updates.Latest().GetAwaiter().GetResult() ?? throw new IOException("GitHub release unavailable");
                 Console.WriteLine("GitHub latest stable release: "+Updates.Tag(latest));
+                if(args.ElementAtOrDefault(1)=="--verify-download")
+                    Console.WriteLine("Verified release bytes: "+Updates.Download(latest).GetAwaiter().GetResult().Length);
             }
-            else InstallerCheck.Run(root,args.Single());
+            else InstallerCheck.Run(root,args[0],args.ElementAtOrDefault(1));
             return 0;
         }
         catch (Exception error)
@@ -145,6 +147,16 @@ public partial class MainWindow
         Height = 743.3333333333334;
         Navigate(today);
         CheckGrid();
+        Check(Math.Abs(cells[today].BorderThickness.Left/hairline-2)<.01,"two pixel today outline");
+        prefs.Semester=new DateTime(2026,8,31);
+        var termDay=new DateTime(2026,12,21);
+        Navigate(termDay);
+        CheckGrid();
+        Check(Dates.WeekNumber(termDay)=="52" && Dates.TeachingWeek(termDay,prefs)==17 &&
+            Controls<TextBlock>(Days).Any(t=>t.Text=="教17"),"natural and academic weeks");
+        Snapshot(this,"weeks");
+        prefs.Semester=null;
+        Navigate(today);
         Snapshot(this,"aligned");
         Width=MinWidth;
         Navigate(new DateTime(2026,12,18));
@@ -216,10 +228,10 @@ public partial class MainWindow
         Undo();
         Check(OnDay(day).Count()==2,"undo");
         Redo();
-        Click(this,"周");
+        Click(this,"周视图");
         CheckGrid();
         Check(cells.Count==7 && cells.ContainsKey(day),"week");
-        Click(this,"月");
+        Click(this,"月视图");
         Check(cells.Count==31 && cells.ContainsKey(day),"month");
         var weekly=new Todo(day,"课"){Repeat=Repeat.Weekly};
         var seriesIndex=new TaskIndex([weekly],holidays);
@@ -264,6 +276,7 @@ public partial class MainWindow
         Undo();
         Navigate(day);
         Check(agenda.Tasks.Count==2,"undo batch in one step");
+        CheckNewFeatures(day);
         var menu=MainMenu(MenuButton,new RoutedEventArgs());
         menu.IsOpen=true;
         Snapshot(menu,"menu");
@@ -351,9 +364,10 @@ public partial class MainWindow
         sticky.Body.EndEdit();
         Check(SaveNote() && sticky.Body.Text==firstText && sticky.Body.CheckedLines.SequenceEqual(new[]{1}),
             "delete empty row without losing completion");
+        Check(ChangeNote(first,false,locked:true) && agenda.Notes[0].Left!=null,"lock note position");
         ChangeNote(first,true);
         ChangeNote(first,false);
-        Check(noteViews[first].Sheet.Topmost && noteViews[first].Body.CheckedLines.SequenceEqual(new[]{1}),
+        Check(noteViews[first].Sheet.Topmost && agenda.Notes[0].Locked && noteViews[first].Body.CheckedLines.SequenceEqual(new[]{1}),
             "reopen pinned checklist");
         NewNote();
         var second=agenda.Notes.Last().Id;
@@ -399,5 +413,77 @@ public partial class MainWindow
         Check(Storage.Parse<Agenda>(Storage.Items).Tasks.Count==2,"relocate");
         File.WriteAllText(Storage.Items,"{");
         Check(Storage.Load(Storage.Items,new Agenda { Tasks=[] }).Tasks.Count==2,"backup");
+    }
+
+    private void CheckNewFeatures(DateTime day)
+    {
+        var before=agenda;
+        void Dialog(Action show,Action<Window> check)
+        {
+            var action=Dispatcher.InvokeAsync(()=>{
+                var w=OwnedWindows.Cast<Window>().Single(w=>w.IsVisible && !goalViews.ContainsValue(w));
+                try { check(w); }
+                finally { if(w.IsVisible) w.Close(); }
+            },DispatcherPriority.ApplicationIdle);
+            show();
+            action.Task.GetAwaiter().GetResult();
+        }
+        Dialog(()=>ShowUpdate(this,new Version(1,3,0),true),w=>{
+            Snapshot(w,"update");
+            Click(w,"稍后");
+        });
+        Dialog(()=>TemplateEditor(null),w=>{
+            var entry=Controls<TextBox>(w).ToArray();
+            entry[0].Text=entry[1].Text="考试";
+            entry[2].Text="科目";
+            entry[3].Text="考场，座位号";
+            foreach(var flag in Controls<CheckBox>(w)) flag.IsChecked=true;
+            Controls<ComboBox>(w).Single().SelectedIndex=4;
+            Snapshot(w,"template");
+            Click(w,"保存模板");
+        });
+        var preset=agenda.Templates.Single();
+        Check(preset.Countdown && preset.Bold && preset.Fields.Length==2 && preset.Lead==30,"save exam template");
+        Dialog(()=>BatchEdit(day,preset),w=>{
+            var table=new DataObject(DataFormats.UnicodeText,"高等数学\t2027-01-08\t09:30\tA101\t18\r\n英语\t2027-01-10\t14:00\tB302\t27");
+            Controls<TextBox>(w).ElementAt(1).RaiseEvent(new DataObjectPastingEventArgs(table,false,DataFormats.UnicodeText));
+            Snapshot(w,"exam-batch");
+            Click(w,"添加任务");
+        });
+        Check(agenda.Tasks.Count==4 && agenda.Tasks[2].Title=="考试 · 高等数学（A101 · 18）" &&
+            agenda.Tasks[2].Bold && goalViews.Count==2,"template columns and linked goals");
+        Check(SaveTemplate(preset,true) && agenda.Tasks.Count==4 && agenda.Templates.Count==0,"delete template keeps tasks");
+        Undo();
+        var task=agenda.Tasks[2];
+        var at=today.AddDays(1);
+        Replace(task,task with { Date=at });
+        Check(Upcoming().Any(t=>t.When==at.AddHours(9) && t.Title.Contains("09:30")) &&
+            ReminderText([new string('a',300)]).Length==255,"scheduled reminder and notification length");
+        var linked=Goals().Single(g=>g.Id==task.Id);
+        Check(linked.Date==at && SaveGoal(linked,true) && goalViews.Count==1 && agenda.Tasks.Count==4,"detach keeps original task");
+        Dialog(()=>EditGoal(null),w=>{
+            Controls<TextBox>(w).First().Text="期末考试";
+            Controls<DatePicker>(w).Single().SelectedDate=today.AddDays(18);
+            foreach(var flag in Controls<CheckBox>(w)) flag.IsChecked=true;
+            Snapshot(w,"goal-editor");
+            Click(w,"保存");
+        });
+        var goal=agenda.Goals.Single();
+        var card=goalViews[goal.Id];
+        Snapshot(card,"goal");
+        Check(card.Topmost && goal.Style.Locked && goal.Style.Left!=null,"standalone pinned locked goal");
+        Check(Controls<TextBlock>(card).SelectMany(t=>t.Inlines.OfType<System.Windows.Documents.Run>()).Any(r=>r.Text=="18"),"day count");
+        var loaded=Storage.Parse<Agenda>(Storage.Items);
+        Check(loaded.Version==4 && loaded.Templates.Single().Fields[1]=="座位号" && loaded.Goals.Single()==goal,"v4 portable templates and countdowns");
+        privateMode=true;
+        ApplySettings();
+        Check(goalViews.Count==0,"privacy hides cards");
+        privateMode=false;
+        ApplySettings();
+        Check(goalViews.Count==2 && SaveGoal(goal with { Style=goal.Style with { Hidden=true } }) &&
+            !goalViews.ContainsKey(goal.Id),"hide one card");
+        Check(SaveGoal(goal) && agenda.Goals.Single().Style==goal.Style,"reveal preserves locked position");
+        Check(Commit(before) && goalViews.Count==0,"restore previous calendar");
+        Navigate(day);
     }
 }

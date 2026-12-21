@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using Forms=System.Windows.Forms;
 
@@ -26,8 +27,14 @@ internal static class InstallerCheck
     }
 
     // Exercise the installer built by this repository without launching its interactive form.
-    public static void Run(string root, string package)
+    public static void Run(string root, string package,string? prior=null)
     {
+        var payload=File.ReadAllBytes(package);
+        var digest=File.ReadAllText(package+".sha256");
+        Updates.Verify(payload,digest);
+        payload[0]^=1;
+        try { Updates.Verify(payload,digest); throw new Exception("Corrupt update accepted"); }
+        catch(InvalidDataException) { Console.WriteLine("Release checksum and tamper rejection OK"); }
         var setup=Assembly.LoadFile(Path.GetFullPath(package)).GetType("MyCalenderSetup.Setup",true)!;
         Forms.Application.EnableVisualStyles();
         Preview((Forms.Form)Activator.CreateInstance(setup)!,"install");
@@ -52,7 +59,15 @@ internal static class InstallerCheck
         }
         Reject(Path.Combine(program,"data"));
         install(program,data);
-        Reject(data);
+        // Simulate a running instance rather than relying on the desktop session.
+        bool isolated;
+        using(var running=new System.Threading.Mutex(false,@"Local\MyCalender.Desktop",out isolated))
+        {
+            Reject(data);
+        }
+        if(isolated) install(program,data);
+        Reject(Path.Combine(root,"wrong data"));
+        Console.WriteLine("Running instance guard and original data path OK");
         if (setup.Assembly.GetName().Version!=AssemblyName.GetAssemblyName(Path.Combine(program,"MyCalender.exe")).Version)
             throw new Exception("Installer and app versions differ");
         if (File.ReadAllText(tasks)!=sample || File.ReadAllText(settings)!=options || File.ReadAllText(Path.Combine(program,"data.path"))!=data)
@@ -72,6 +87,56 @@ internal static class InstallerCheck
         var create=(Action<string,string>)shortcut.GetMethod("Create")!.CreateDelegate(typeof(Action<string,string>));
         create(desktop,program);
         if (!File.Exists(link)) throw new Exception("Missing shortcut");
+        var upgrade=(Action<string,string>)setup.GetMethod("Upgrade")!.CreateDelegate(typeof(Action<string,string>));
+        var keep=Path.Combine(program,"custom.txt");
+        File.WriteAllText(keep,"keep");
+        try { upgrade(program,root); throw new Exception("Mismatched data accepted"); }
+        catch(IOException) { }
+        var license=Path.Combine(program,"LICENSE");
+        File.WriteAllText(license,"old license");
+        using (File.OpenRead(Path.Combine(program,"MyCalender.exe")))
+        {
+            try { upgrade(program,data); throw new Exception("Upgrade accepted a locked file"); }
+            catch(IOException) { }
+        }
+        if (File.ReadAllText(license)!="old license" || Directory.GetDirectories(program,".stage-*").Any())
+            throw new Exception("Incomplete upgrade rollback");
+        Console.WriteLine("Locked-file rollback OK");
+        upgrade(program,data);
+        if (File.ReadAllText(license)=="old license" || File.ReadAllText(keep)!="keep" || !File.Exists(link) ||
+            File.ReadAllText(tasks)!=sample || File.ReadAllText(settings)!=options ||
+            File.ReadAllText(Path.Combine(program,"data.path"))!=data) throw new Exception("Update changed user files");
+        Console.WriteLine("In-place upgrade preserves data, settings, shortcut and unrelated files OK");
+        if(prior!=null)
+        {
+            var previous=Assembly.LoadFile(Path.GetFullPath(prior)).GetType("MyCalenderSetup.Setup",true)!;
+            var oldInstall=(Action<string,string>)previous.GetMethod("Install")!.CreateDelegate(typeof(Action<string,string>));
+            var path=Path.Combine(root,"旧版本 app");
+            oldInstall(path,data);
+            if(select(path,false)!=path) throw new Exception("Old folder not detected");
+            upgrade(path,data);
+            if(AssemblyName.GetAssemblyName(Path.Combine(path,"MyCalender.exe")).Version!=setup.Assembly.GetName().Version ||
+                File.ReadAllText(tasks)!=sample || File.ReadAllText(Path.Combine(path,"data.path"))!=data)
+                throw new Exception("Previous version migration failed");
+            Console.WriteLine("Upgrade from "+previous.Assembly.GetName().Version+" OK");
+        }
+        using(var stream=setup.Assembly.GetManifestResourceStream("logo")!)
+        {
+            var ico=new BinaryReader(stream).ReadBytes((int)stream.Length);
+            var encoding=System.Text.Encoding.GetEncoding(28591);
+            foreach(string exe in new[]{package,Path.Combine(program,"MyCalender.exe"),Path.Combine(program,"Uninstall.exe")})
+            {
+                var image=encoding.GetString(File.ReadAllBytes(exe));
+                int count=BitConverter.ToUInt16(ico,4);
+                if(count==0) throw new Exception("Empty icon");
+                for(int i=0;i<count;i++)
+                {
+                    int offset=BitConverter.ToInt32(ico,18+16*i),size=BitConverter.ToInt32(ico,14+16*i);
+                    if(!image.Contains(encoding.GetString(ico,offset,size))) throw new Exception("Missing icon frame in "+exe);
+                }
+                Console.WriteLine(Path.GetFileName(exe)+" "+count+" icon sizes OK");
+            }
+        }
         var uninstall=Assembly.Load(File.ReadAllBytes(Path.Combine(program,"Uninstall.exe"))).GetType("MyCalenderSetup.Uninstall",true)!;
         var confirm=(Forms.Form)uninstall.GetMethod("Confirm")!.Invoke(null,new object[]{data})!;
         if (((Forms.CheckBox)confirm.Controls["erase"]!).Checked) throw new Exception("Default data removal");

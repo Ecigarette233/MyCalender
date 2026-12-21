@@ -16,19 +16,27 @@ public partial class MainWindow
             if (focus==today) focus=Dates.Today;
             today=Dates.Today;
             Render();
-            UpdateNotes();
+            UpdateGoals();
         }
         if (prefs.Rollover && agenda.Tasks.Any(Overdue))
             Commit(agenda with { Tasks=agenda.Tasks.Select(t=>Overdue(t) ? t with {Date=today} : t).ToList() });
         bool Overdue(Todo t) => t.Date<today && !t.Done && t.Repeat==Repeat.None && !t.Countdown;
         if (prefs.Reminders && !privateMode)
         {
-            foreach (var (when,title) in Upcoming())
-                if (when>lastCheck && when<=now)
-                    tray.ShowBalloonTip(8000,"MyCalender",title,System.Windows.Forms.ToolTipIcon.Info);
+            var due=Upcoming().Where(t=>t.When>lastCheck && t.When<=now).Select(t=>t.Title).ToArray();
+            if (due.Length>0)
+                tray.ShowBalloonTip(8000,due.Length==1 ? "MyCalender" : $"MyCalender · {due.Length} 项提醒",
+                    ReminderText(due),System.Windows.Forms.ToolTipIcon.Info);
         }
         lastCheck=now;
         Schedule();
+    }
+
+    private static string ReminderText(string[] due)
+    {
+        string text=string.Join("\n",due.Take(3))+(due.Length>3 ? "\n…" : "");
+        if(text.Length<=255) return text;
+        return text.Substring(0,char.IsHighSurrogate(text[253]) ? 253 : 254)+"…";
     }
 
     private System.Collections.Generic.IEnumerable<(DateTime When,string Title)> Upcoming()
@@ -38,7 +46,7 @@ public partial class MainWindow
             var date=today.AddDays(i);
             foreach (var item in OnDay(date))
                 if (!item.Finished(date) && item.Lead>=0 && item.Time is TimeSpan time)
-                    yield return (date.Add(time).AddMinutes(-item.Lead),item.Title);
+                    yield return (date.Add(time).AddMinutes(-item.Lead),$"{date.Add(time):M月d日 HH:mm}  {item.Title}");
         }
     }
 

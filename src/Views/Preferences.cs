@@ -181,7 +181,11 @@ public partial class MainWindow
                     Section("显示效果");
                     if (prefs.View!=3)
                     {
-                        Flag("显示周数",prefs.WeekNumbers,v=>prefs.WeekNumbers=v);
+                        Flag("显示自然周数",prefs.WeekNumbers,v=>prefs.WeekNumbers=v);
+                        Flag("显示教学周数",prefs.TeachingWeeks,v=>prefs.TeachingWeeks=v);
+                        var term=new DatePicker { SelectedDate=prefs.Semester,Width=155 };
+                        term.SelectedDateChanged+=(_,_)=>{prefs.Semester=term.SelectedDate?.Date; Apply();};
+                        Line("教学周起始日（所在周为第 1 周）",term);
                         Flag("只看周一至周五",prefs.WeekdaysOnly,v=>prefs.WeekdaysOnly=v);
                         Flag("周日为每周第一天",prefs.Sunday,v=>prefs.Sunday=v);
                     }
@@ -218,10 +222,11 @@ public partial class MainWindow
                     ColorField("日历底色",prefs.Background,v=>prefs.Background=v);
                     ColorField("文字",prefs.Text,v=>prefs.Text=v);
                     ColorField("今日边框",prefs.Highlight,v=>prefs.Highlight=v);
+                    Number("今日边框粗细（像素）",1,4,prefs.TodayBorder,v=>prefs.TodayBorder=v);
                     break;
                 case 3:
                     Section("独立便签");
-                    Flag("显示便签与倒计时",prefs.Notes,v=>
+                    Flag("显示便签",prefs.Notes,v=>
                     {
                         prefs.Notes=v;
                         if (v && agenda.Notes.Count==0) NewNote();
@@ -234,10 +239,8 @@ public partial class MainWindow
                     Section("行为");
                     Flag("锁定日历位置和大小",prefs.Locked,v=>prefs.Locked=v);
                     Flag("本机提醒",prefs.Reminders,v=>prefs.Reminders=v);
+                    Describe("请保持日历运行并允许 Windows 通知。隐藏日历内容时暂停提醒。");
                     Flag("启动或跨天时顺延未完成的单次任务",prefs.Rollover,v=>prefs.Rollover=v);
-                    var term=new DatePicker { SelectedDate=prefs.Semester,Width=155 };
-                    term.SelectedDateChanged+=(_,_)=>{prefs.Semester=term.SelectedDate?.Date; Apply();};
-                    Line("教学周起始日（留空使用年内周数）",term);
                     Section("中国大陆节假日");
                     Flag("联网更新放假安排",prefs.Online,v=>prefs.Online=v);
                     var status=Label(holidays.Status,13,Muted);
@@ -260,7 +263,7 @@ public partial class MainWindow
                     Section("MyCalender   "+Updates.Tag(Updates.Current));
                     Flag("启动软件时检查 GitHub 更新",prefs.CheckUpdates,v=>prefs.CheckUpdates=v);
                     Line("软件更新",Button("检查更新",()=>CheckForUpdates(window)));
-                    Describe("仅检查正式版。发现新版时提示打开 GitHub 下载页，不会自动安装。");
+                    Describe(Updates.Installed ? "仅检查正式版。点击「立即更新」后自动下载、校验并重启，保留原数据目录。" : "开发版仅提供 GitHub 下载链接。安装版可一键更新。");
                     Section("使用说明");
                     Describe("双击日期编辑任务，回车新增一行，Ctrl+B 切换粗体，Ctrl+Enter 保存，Esc 取消。拖动任务可改期，右键查看更多操作。");
                     Describe("Ctrl+F 搜索   ·   Ctrl+Z 撤销   ·   Ctrl+Y 重做\nPage Up / Page Down 翻页   ·   Home 回到今天");

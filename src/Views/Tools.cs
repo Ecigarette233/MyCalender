@@ -22,7 +22,6 @@ public partial class MainWindow
     {
         var menu=new ContextMenu { MinWidth=190 };
         MenuItem(menu,"内容搜索",()=>Search(sender,args),shortcut:"Ctrl+F");
-        MenuItem(menu,"批量添加任务",()=>BatchEdit(focus),!privateMode);
         MenuItem(menu,"选择日期",()=>PickDate(sender,args));
         if (focus!=Dates.Today) MenuItem(menu,"回到今天",()=>Navigate(Dates.Today),shortcut:"Home");
         if (history.Count>0) MenuItem(menu,"撤销",Undo,shortcut:"Ctrl+Z");
@@ -31,7 +30,7 @@ public partial class MainWindow
         MenuItem(menu,"调整位置和大小",AdjustBounds);
         MenuItem(menu,prefs.Locked ? "解锁位置" : "锁定位置",()=>LockClick(null,null));
         MenuItem(menu,"便签管理",ManageNotes,!privateMode);
-        MenuItem(menu,privateMode ? "显示日历内容" : "隐藏日历内容",()=>{if(!SaveNote())return;privateMode=!privateMode;Render();UpdateNotes();});
+        MenuItem(menu,privateMode ? "显示日历内容" : "隐藏日历内容",()=>{if(!SaveNote())return;privateMode=!privateMode;ApplySettings();});
         MenuItem(menu,"隐藏到托盘",Hide);
         menu.Items.Add(new Separator());
         MenuItem(menu,"导出存档",Export);
@@ -126,7 +125,7 @@ public partial class MainWindow
         try
         {
             var incoming=Storage.Parse<Agenda>(dialog.FileName);
-            if(MessageBox.Show(this,$"用存档中的 {incoming.Tasks.Count} 条任务、{incoming.Notes.Count} 张便签和日期底色替换当前内容？可用 Ctrl+Z 撤销。",
+            if(MessageBox.Show(this,$"用存档中的 {incoming.Tasks.Count} 条任务、{incoming.Notes.Count} 张便签、{incoming.Goals.Count} 个独立倒数日、{incoming.Templates.Count} 个模板和日期底色替换当前内容？可用 Ctrl+Z 撤销。",
                 "导入存档",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes)
                 Commit(incoming);
         }

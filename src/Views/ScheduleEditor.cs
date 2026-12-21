@@ -37,7 +37,7 @@ public partial class MainWindow
         Field("本机提醒",lead);
         Field("重复方式",repeat);
         Field("重复截止日（可留空）",until);
-        var note = new CheckBox { Content="显示在倒计时中",IsChecked=item.Countdown };
+        var note = new CheckBox { Content="显示为桌面倒数日",IsChecked=item.Countdown };
         stack.Children.Add(note);
         var save = Button("确定",()=>
         {

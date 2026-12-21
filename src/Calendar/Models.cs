@@ -18,6 +18,7 @@ internal sealed record Settings
     public int Past { get; set; } = 1;
     public int Columns { get; set; } = 7;
     public bool WeekNumbers { get; set; } = true;
+    public bool TeachingWeeks { get; set; } = true;
     public bool MonthGap { get; set; } = true;
     public bool Shadow { get; set; }
     public bool Blur { get; set; }
@@ -46,6 +47,7 @@ internal sealed record Settings
     public string Background { get; set; } = "#16212C";
     public string Text { get; set; } = "#FFFFFF";
     public string Highlight { get; set; } = "#B2F5DB";
+    public int TodayBorder { get; set; } = 2;
     public bool Notes { get; set; }
     public int NoteSize { get; set; } = 13;
     public int NoteShade { get; set; } = 84;
@@ -69,6 +71,8 @@ internal sealed record Todo(DateTime Date, string Title, int Color = 0, bool Don
     public DateTime[] Completed { get; init; } = [];
     public DateTime[] Skipped { get; init; } = [];
     public bool Countdown { get; init; }
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public CardStyle? Card { get; init; }
     public bool Bold { get; init; }
     public string? Ink { get; init; }
     public bool Finished(DateTime date) => Repeat == Repeat.None ? Done : Completed.Contains(date);
@@ -104,16 +108,47 @@ internal sealed record StickyNote
     public string Text { get; init; } = "";
     public int[] CheckedLines { get; init; } = [];
     public bool Pinned { get; init; }
+    public bool Locked { get; init; }
     public bool Hidden { get; init; }
     public double? Left { get; init; }
     public double? Top { get; init; }
 }
 
+internal sealed record CardStyle
+{
+    public bool Pinned { get; init; }
+    public bool Locked { get; init; }
+    public bool Hidden { get; init; }
+    public double? Left { get; init; }
+    public double? Top { get; init; }
+    public string Background { get; init; } = "#173D45";
+    public int Shade { get; init; } = 82;
+    public int Size { get; init; } = 32;
+}
+
+internal sealed record Goal(Guid Id,DateTime Date,string Title,CardStyle Style);
+
+internal sealed record TaskTemplate
+{
+    public Guid Id { get; init; } = Guid.NewGuid();
+    public string Name { get; init; } = "";
+    public string Prefix { get; init; } = "";
+    public string TitleLabel { get; init; } = "任务名称";
+    public string[] Fields { get; init; } = ["地点"];
+    public int Lead { get; init; } = -1;
+    public string? Ink { get; init; }
+    public bool Bold { get; init; }
+    public bool Countdown { get; init; }
+}
+
 internal sealed record Agenda
 {
-    public int Version { get; init; } = 3;
+    public const int CurrentVersion=4;
+    public int Version { get; init; } = CurrentVersion;
     public required List<Todo> Tasks { get; init; }
     public List<StickyNote> Notes { get; init; } = [];
+    public List<Goal> Goals { get; init; } = [];
+    public List<TaskTemplate> Templates { get; init; } = [];
     [JsonPropertyName("Note"), JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
     public string? LegacyNote { get; init; }
     public Dictionary<DateTime,string> Tints { get; init; } = [];
@@ -153,13 +188,15 @@ internal static class Dates
         return dates;
     }
 
-    public static string WeekNumber(DateTime start, Settings s)
+    public static int? TeachingWeek(DateTime start, Settings s)
     {
-        if (s.Semester is DateTime term)
-        {
-            int delta = (start - WeekStart(term, s.Sunday && !s.WeekdaysOnly)).Days;
-            if (delta >= 0) return (delta / 7 + 1).ToString();
-        }
+        if (s.Semester is not DateTime term) return null;
+        int delta=(start-WeekStart(term.Date,s.Sunday && !s.WeekdaysOnly)).Days;
+        return delta<0 ? null : 1+delta/7;
+    }
+
+    public static string WeekNumber(DateTime start)
+    {
         var thursday = WeekStart(start.AddDays(3), false).AddDays(3);
         return ((thursday.DayOfYear - 1) / 7 + 1).ToString();
     }

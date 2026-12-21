@@ -113,21 +113,37 @@ internal static class Storage
         var result = JsonSerializer.Deserialize<T>(file,Json) ?? throw new JsonException(path);
         if (result is Agenda a)
         {
-            if (a.Version > 3) throw new InvalidDataException("请使用新版MyCalender打开此文件。");
+            if (a.Version > Agenda.CurrentVersion) throw new InvalidDataException("请使用新版MyCalender打开此文件。");
             if (a.Tasks == null || a.Notes == null || a.Tints == null ||
                 a.Notes.Any(n=>n==null || n.Text==null || n.Id==Guid.Empty || n.CheckedLines==null ||
                     Math.Abs(n.Left??0)>1000000 || Math.Abs(n.Top??0)>1000000) ||
                 a.Notes.Select(n=>n.Id).Distinct().Count()!=a.Notes.Count ||
-                a.Tasks.Any(t => t == null || t.Date == default || string.IsNullOrWhiteSpace(t.Title) ||
+                a.Tasks.Any(t => t == null || t.Id==Guid.Empty || t.Date == default || string.IsNullOrWhiteSpace(t.Title) ||
                     t.Interval is < 1 or > 999 || t.Completed == null || t.Skipped == null ||
                     !Enum.IsDefined(typeof(Repeat),t.Repeat) || t.Color is < 0 or > 7 ||
                     t.Time < TimeSpan.Zero || t.Time >= TimeSpan.FromDays(1) || t.Lead is < -1 or > 1440) ||
                 a.Tasks.Select(t => t.Id).Distinct().Count() != a.Tasks.Count)
                 throw new JsonException("待办文件无效。");
+            if (a.Goals==null || a.Templates==null ||
+                a.Goals.Any(g=>g==null || g.Id==Guid.Empty || g.Style==null || g.Date==default || string.IsNullOrWhiteSpace(g.Title)) ||
+                a.Goals.Select(g=>g.Id).Concat(a.Tasks.Select(t=>t.Id)).Distinct().Count()!=a.Goals.Count+a.Tasks.Count ||
+                a.Templates.Any(t=>t==null || t.Id==Guid.Empty || string.IsNullOrWhiteSpace(t.Name) ||
+                    string.IsNullOrWhiteSpace(t.TitleLabel) || t.Prefix==null || t.Fields==null ||
+                    t.Fields.Any(string.IsNullOrWhiteSpace) || t.Lead is not (-1 or 0 or 5 or 15 or 30 or 60 or 1440)) ||
+                a.Templates.Select(t=>t.Id).Distinct().Count()!=a.Templates.Count)
+                throw new JsonException("倒数日或模板无效。");
+            foreach(var card in a.Goals.Select(g=>g.Style).Concat(a.Tasks.Select(t=>t.Card).OfType<CardStyle>()))
+            {
+                ValidateColor(card.Background);
+                if(card.Size is <20 or >56 || card.Shade is <5 or >100 ||
+                    Math.Abs(card.Left??0)>1000000 || Math.Abs(card.Top??0)>1000000)
+                    throw new JsonException("倒数日样式无效。");
+            }
+            foreach(var template in a.Templates) if(template.Ink!=null) ValidateColor(template.Ink);
             foreach (var color in a.Tints.Values) ValidateColor(color);
             foreach (var task in a.Tasks) if (task.Ink != null) ValidateColor(task.Ink);
             if (a.LegacyNote is { Length: > 0 } text) a.Notes.Insert(0,new StickyNote { Text=text });
-            return (T)(object)(a with { Version=3,LegacyNote=null });
+            return (T)(object)(a with { Version=Agenda.CurrentVersion,LegacyNote=null });
         }
         if (result is Settings s)
         {
@@ -135,7 +151,7 @@ internal static class Storage
                 s.Size is < 8 or > 48 || s.DaySize is < 8 or > 48 || s.Shade is < 0 or > 100 ||
                 s.Past is < 0 or > 7 || s.Bullet is < 0 or > 2 || s.Gap is < 0 or > 10 ||
                 s.Spacing is < 0 or > 12 || s.NoteSize is < 8 or > 48 || s.NoteShade is < 0 or > 100 ||
-                string.IsNullOrWhiteSpace(s.Font))
+                s.TodayBorder is <1 or >4 || string.IsNullOrWhiteSpace(s.Font))
                 throw new JsonException("设置文件无效。");
             foreach (var color in new[]{s.Text,s.Background,s.Highlight,s.NoteColor}) ValidateColor(color);
         }

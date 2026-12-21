@@ -13,7 +13,7 @@ namespace MyCalender;
 
 public partial class MainWindow
 {
-    private sealed record NoteView(Window Sheet,NoteList Body,StackPanel Dates,Button Pin);
+    private sealed record NoteView(Window Sheet,NoteList Body,Button Pin);
     private readonly Dictionary<Guid,NoteView> noteViews=[];
     private readonly DispatcherTimer noteDelay=new() { Interval=TimeSpan.FromMilliseconds(650) };
     private bool updatingNotes;
@@ -41,13 +41,15 @@ public partial class MainWindow
         if(noteViews.TryGetValue(id,out var view)) view.Sheet.Activate();
     }
 
-    private bool ChangeNote(Guid id,bool hidden,bool delete=false)
+    private bool ChangeNote(Guid id,bool hidden,bool delete=false,bool? locked=null)
     {
         if(!SaveNote()) return false;
         var notes=agenda.Notes.ToList();
         int position=notes.FindIndex(n=>n.Id==id);
         if(position<0) return false;
         if(delete) notes.RemoveAt(position);
+        else if(locked.HasValue && noteViews.TryGetValue(id,out var view))
+            notes[position]=notes[position] with { Locked=locked.Value,Left=view.Sheet.Left,Top=view.Sheet.Top };
         else if(notes[position].Hidden==hidden) return true;
         else notes[position]=notes[position] with { Hidden=hidden };
         return Commit(agenda with { Notes=notes });
@@ -69,7 +71,10 @@ public partial class MainWindow
         var frame=new DockPanel();
         sheet.Content=frame;
         var bar=new Grid { Height=32, Background=Paint("#809AAC",.25) };
-        bar.MouseLeftButtonDown+=(_,e)=>{ if(e.LeftButton==MouseButtonState.Pressed) sheet.DragMove(); };
+        bar.MouseLeftButtonDown+=(_,e)=>{
+            if (e.LeftButton==MouseButtonState.Pressed && !agenda.Notes.First(n=>n.Id==id).Locked)
+                sheet.DragMove();
+        };
         DockPanel.SetDock(bar,Dock.Top);
         frame.Children.Add(bar);
         var pin=new Button { HorizontalAlignment=HorizontalAlignment.Left,
@@ -86,6 +91,8 @@ public partial class MainWindow
             MenuItem(menu,"便签设置",()=>Preferences(3));
             MenuItem(menu,"便签管理",ManageNotes);
             menu.Items.Add(new Separator());
+            bool locked=agenda.Notes.First(n=>n.Id==id).Locked;
+            MenuItem(menu,locked ? "解锁位置" : "锁定位置",()=>ChangeNote(id,false,locked:!locked));
             MenuItem(menu,"隐藏这张便签",()=>ChangeNote(id,true));
             menu.IsOpen=true;
         };
@@ -101,10 +108,6 @@ public partial class MainWindow
         var body=new NoteList(Changed);
         var paper=new DockPanel { Background=Brushes.Transparent,Margin=new Thickness(4,3,4,5) };
         frame.Children.Add(paper);
-        var dates=new StackPanel();
-        var header=new ScrollViewer { Content=dates,MaxHeight=84,VerticalScrollBarVisibility=ScrollBarVisibility.Auto };
-        DockPanel.SetDock(header,Dock.Top);
-        paper.Children.Add(header);
         var scroll=new ScrollViewer { Content=body,Background=Brushes.Transparent,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled };
         paper.Children.Add(scroll);
@@ -129,7 +132,7 @@ public partial class MainWindow
             e.Cancel=true;
             Dispatcher.InvokeAsync(()=>ChangeNote(id,true));
         };
-        return new NoteView(sheet,body,dates,pin);
+        return new NoteView(sheet,body,pin);
     }
 
     private bool SaveNote()
@@ -174,25 +177,11 @@ public partial class MainWindow
                     var offset=(i%6)*24;
                     double x=note.Left ?? (i==0 ? prefs.NoteLeft : null) ?? Left+ActualWidth-sheet.Width-offset;
                     double y=note.Top ?? (i==0 ? prefs.NoteTop : null) ?? Top+52+offset;
-                    var dpi=VisualTreeHelper.GetDpi(this).DpiScaleX;
-                    var area=System.Windows.Forms.Screen.FromPoint(
-                        new System.Drawing.Point((int)(x*dpi),(int)(y*dpi))).WorkingArea;
-                    sheet.Left=Clamp(x,area.Left/dpi,area.Right/dpi-sheet.Width);
-                    sheet.Top=Clamp(y,area.Top/dpi,area.Bottom/dpi-sheet.Height);
+                    PositionWidget(sheet,x,y);
                 }
                 var paper=Paint(prefs.NoteColor,Math.Max(.05,prefs.NoteShade/100.0));
                 sheet.Background=paper;
-                var color=paper.Color;
-                var ink=color.R*.299+color.G*.587+color.B*.114>155 ? Paint("#343638") : Brushes.White;
-                view.Body.Format(prefs.NoteSize,ink);
-                view.Dates.Children.Clear();
-                if(i==0)
-                    foreach(var task in agenda.Tasks.Where(t=>t.Countdown && !t.Done).OrderBy(t=>t.Date))
-                    {
-                        int days=(task.Date-today).Days;
-                        string left=days==0 ? "今天" : days<0 ? $"已过 {-days} 天" : $"还有 {days} 天";
-                        view.Dates.Children.Add(Label(task.Title+"  ·  "+left,13,ink));
-                    }
+                view.Body.Format(prefs.NoteSize,WidgetInk(paper.Color));
                 if(!sheet.IsVisible) sheet.Show();
             }
         }

@@ -26,12 +26,10 @@ public partial class MainWindow
         var layout = Dates.Layout(focus, prefs);
         int rows = layout.GetLength(0), columns = layout.GetLength(1);
         bool full = prefs.View == 1;
-        MonthMode.Opacity = prefs.View < 2 ? 1 : .6;
-        WeekMode.Opacity = prefs.View >= 2 ? 1 : .6;
-        bool showWeek = prefs.WeekNumbers && prefs.View != 3;
+        bool teaching=prefs.TeachingWeeks && prefs.Semester!=null;
+        bool showWeek = (prefs.WeekNumbers || teaching) && prefs.View != 3;
         int offset = showWeek ? 1 : 0;
-        Heading.Content = full && (focus.Year != today.Year || focus.Month != today.Month)
-            ? focus.ToString("yyyy年M月",language) : (full ? today : focus).ToString("yyyy年M月d日  dddd",language);
+        UpdateHeader();
         glass = Paint(prefs.Background,Math.Max(.004,prefs.Shade/100.0));
         foreground = Paint(prefs.Text);
         inks.Clear();
@@ -48,7 +46,11 @@ public partial class MainWindow
         // A fractional header offset can round alternating grid gaps to zero and two pixels.
         GridLength Snapped(double value) => new(Math.Round(value/hairline)*hairline);
         Days.RowDefinitions.Add(new RowDefinition { Height = Snapped(25) });
-        if (showWeek) Days.ColumnDefinitions.Add(new ColumnDefinition { Width = Snapped(26) });
+        if (showWeek)
+        {
+            Days.ColumnDefinitions.Add(new ColumnDefinition { Width = Snapped(teaching ? 40 : 32) });
+            Add(Days,Caption("周次",11,0,0),0);
+        }
         for (int c=0;c<columns;c++) Days.ColumnDefinitions.Add(new ColumnDefinition());
         for (int c=0;c<columns;c++)
         {
@@ -58,7 +60,20 @@ public partial class MainWindow
         for (int r=0;r<rows;r++)
         {
             Days.RowDefinitions.Add(new RowDefinition());
-            if (showWeek) Add(Days,Caption(Dates.WeekNumber(layout[r,0],prefs),12,0,r+1),0,r+1);
+            if (showWeek)
+            {
+                var start=layout[r,0];
+                var labels=new StackPanel { VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center };
+                if (prefs.WeekNumbers) labels.Children.Add(Label(Dates.WeekNumber(start),12,foreground));
+                if (teaching && Dates.TeachingWeek(start,prefs) is int week)
+                {
+                    var text=Label("教"+week,11,foreground);
+                    text.Opacity=prefs.WeekNumbers ? .78 : 1;
+                    labels.Children.Add(text);
+                }
+                foreach(TextBlock line in labels.Children) line.HorizontalAlignment=HorizontalAlignment.Center;
+                Add(Days,new Border { Child=labels,Background=glass,Margin=CellMargin(0,r+1),ClipToBounds=true },0,r+1);
+            }
             for (int c=0;c<columns;c++)
             {
                 var date = layout[r,c];
@@ -84,6 +99,32 @@ public partial class MainWindow
             }
         }
         RefreshHolidays();
+    }
+
+    private void UpdateHeader()
+    {
+        bool compact=ActualWidth<590;
+        bool full=prefs.View==1;
+        Heading.FontSize=compact ? 12 : 14;
+        Heading.Padding=new Thickness(3,4,3,4);
+        Heading.Content=full && (focus.Year!=today.Year || focus.Month!=today.Month)
+            ? focus.ToString("yyyy年M月",language) : (full ? today : focus).ToString(compact ? "M月d日 ddd" : "yyyy年M月d日  dddd",language);
+        foreach(Button mode in LeftTools.Children)
+        {
+            bool active=(mode==MonthMode)==(prefs.View<2);
+            mode.Opacity=active ? 1 : .65;
+            mode.FontSize=compact ? 12 : 13;
+            mode.Padding=new Thickness(compact ? 4 : 8,5,compact ? 4 : 8,5);
+            mode.FontWeight=active ? FontWeights.SemiBold : FontWeights.Normal;
+            mode.BorderThickness=new Thickness(0,0,0,active ? 1 : 0);
+        }
+        foreach(Button tool in RightTools.Children)
+        {
+            tool.Width=compact ? 24 : 32;
+            tool.Height=30;
+            tool.Padding=new Thickness(0);
+            tool.HorizontalContentAlignment=HorizontalAlignment.Center;
+        }
     }
 
     private void RefreshHolidays()
@@ -128,9 +169,9 @@ public partial class MainWindow
         // Keep the outline inside the cell without reserving a transparent border on normal days.
         void Outline(Brush? color)
         {
-            double edge = color == null ? 0 : hairline;
+            double edge = color == null ? 0 : (current ? prefs.TodayBorder : 1)*hairline;
             cell.BorderThickness = new Thickness(edge);
-            cell.Padding = new Thickness(4-edge,2-edge,4-edge,3-edge);
+            cell.Padding = new Thickness(Math.Max(0,4-edge),Math.Max(0,2-edge),Math.Max(0,4-edge),Math.Max(0,3-edge));
             cell.BorderBrush = color;
         }
         var normal = current ? Paint(prefs.Highlight) : null;
@@ -162,6 +203,7 @@ public partial class MainWindow
         var label = Label(day.Day == 1 && prefs.View != 1 ? day.ToString("M/d", CultureInfo.InvariantCulture)
             : day.Day.ToString(),prefs.DaySize,foreground);
         if (prefs.View == 1 && day.Month != focus.Month) label.Opacity = .55;
+        if (day==today) label.FontWeight=FontWeights.Bold;
         top.Children.Add(label);
         if (prefs.Holidays && holidays.Get(day) is { } holiday)
         {

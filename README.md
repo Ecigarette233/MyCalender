@@ -1,80 +1,29 @@
-# MyCalender v1.1
+# MyCalender
 
-A small, transparent desktop calendar for Windows x64. Plan a week, edit tasks in place and keep sticky notes beside your calendar. The interface is in Simplified Chinese.
+免费开源的 Windows 半透明桌面日历。支持月视图、周视图、任务模板、便签和目标倒数日。
 
-![Month view rendered with sample tasks](docs/calendar.png)
+[下载最新安装包](https://github.com/Ecigarette233/MyCalender/releases/latest/download/MyCalender-Setup-x64.exe) · [版本记录与 SHA-256 校验值](https://github.com/Ecigarette233/MyCalender/releases) · [开发说明](CONTRIBUTING.md)
 
-## Quick start
+![MyCalender 月视图](docs/calendar.png)
 
-1. Download [MyCalender-Setup-x64.exe](https://github.com/Ecigarette233/MyCalender/releases/latest/download/MyCalender-Setup-x64.exe) and the matching [checksum](https://github.com/Ecigarette233/MyCalender/releases/latest/download/MyCalender-Setup-x64.exe.sha256). You can also [build from source](CONTRIBUTING.md).
-2. On Windows with .NET Framework 4.8 or later, choose two separate writable folders. The program directory must be empty. The data directory can hold an existing MyCalender calendar. Neither directory may contain the other. Review the paths shown before clicking **安装**. Setup creates missing folders at installation time. You can turn off the desktop shortcut or automatic launch. The completion dialog shows both paths.
-3. Launch `MyCalender.exe`. Double-click a day, enter a task and click the check mark. Enter adds a row. Ctrl+Enter saves. Esc cancels.
-4. Click the note icon beside the navigation arrows and choose **新建便签**. Double-click a row to edit it. Enter starts another item, Backspace removes an empty row and Esc finishes editing. Paste multiple lines to create several items at once.
+## 开始使用
 
-The installer is unsigned. It uses the existing Windows desktop runtime and does not install a separate SDK. To verify the downloaded file in PowerShell, compare `(Get-FileHash .\MyCalender-Setup-x64.exe -Algorithm SHA256).Hash` with the published checksum.
+适用于 Windows x64，需要 .NET Framework 4.8 或更高版本。安装包未签名。首次安装时，程序和数据各选一个独立的可写文件夹。
 
-## What you can do
+- **任务**　双击日期编辑，回车换行，Ctrl+Enter 保存。拖动改期，右键标记完成或设置倒数日。
+- **批量添加**　点击便签左侧的列表加号，选择普通添加或[自定义模板](docs/batch.png)。可从表格粘贴多行，Ctrl+Z 整批撤销。
+- **周次**　在「日历设置 → 日历」填写教学周起始日，可同时显示自然周和教学周。
+- **桌面卡片**　便签和倒数日可分别置顶、锁定位置或隐藏。锁定后仍能编辑。
+- **提醒**　填写时间并选择提前量。请保持程序运行、允许 Windows 通知。隐藏日历内容时暂停提醒。
 
-| Area | Controls |
-| --- | --- |
-| Calendar | Switch month and week at top left. Settings include rolling weeks, a rolling row, week numbers, teaching weeks, Monday or Sunday start, weekday filtering and month gaps. |
-| Tasks | Set a color, bold text, time, reminder and completion. Drag to reschedule. Right-click to copy, complete, delete or set a day's background. Clear a row to remove it. |
-| Recurrence | Daily, weekly, monthly, yearly, weekdays, Chinese workdays and a study schedule. Changes to series text and style are shared. Completion and skipping belong to one occurrence. |
-| Desktop | Drag the header or resize the edges. The menu offers a position and size mode with confirm and cancel, position lock, tray hiding, content hiding and printing. |
-| Notes | Check off individual items. Drag the header to move a note or use the pin to keep it on top. The gear opens appearance settings, note management and the hide command. Changes save automatically. The first visible note shows countdowns. |
-| Holidays | Bundled mainland China schedules for 2025–2027. Green marks indicate days off. Orange marks indicate make-up workdays. Without a schedule the workday rule uses Monday through Friday. |
+## 更新与备份
 
-[Settings preview](docs/settings.png) · [Checklist preview](docs/note.png) · [Note manager preview](docs/notes.png) · [Batch editor](docs/batch.png)
+v1.1 用户请先导出存档，从托盘退出，运行新版安装包并选择原程序目录。安装器会沿用原数据目录。
 
-| Shortcut | Action |
-| --- | --- |
-| Page Up / Page Down | Previous or next page |
-| Home | Return to today |
-| Ctrl+N | Edit today's tasks |
-| Ctrl+F | Find tasks by title |
-| Ctrl+B | Toggle bold in the editor |
-| Ctrl+Z / Ctrl+Y | Undo or redo in the main calendar (up to 40 changes per session) |
+从 v1.2 安装版开始，发现新版本后点「立即更新」，程序会下载、校验并重启。也可在「日历设置 → 关于」手动检查或关闭启动检查。
 
-## Add a batch of tasks
+通过菜单「导出存档」带走任务、便签、模板、倒数日和日期底色。在新电脑上用同版或新版导入，确认后会替换当前内容。存档为明文，请妥善保管。v1.2 可读取旧存档，保存后旧版无法读取。
 
-Choose **批量添加任务** from the main menu or right-click a day. Enter one item per row or paste a spreadsheet into an empty task name field. Use the columns below in order. The last two columns are optional unless you enable a reminder, which requires a time.
+卸载前从托盘退出，运行程序目录里的 `Uninstall.exe`。默认保留本地数据。
 
-| Task | Date | Time | Location |
-| --- | --- | --- | --- |
-| Mathematics | 2027-01-08 | 09:30 | A101 |
-| English | 2027-01-10 | 14:00 | B302 |
-
-Set a shared prefix, reminder and color as needed. Choosing a batch color resets all row colors. Click an individual swatch to override it. Ctrl+Enter saves the batch. Invalid dates and duplicate tasks block the whole save. One Ctrl+Z in the main calendar undoes the batch.
-
-## Updates
-
-Starting with v1.1, the app checks the public GitHub Releases API at launch. It sends the app version and no calendar data. Only a newer stable release triggers a prompt. Accepting opens the download page. Installation remains manual. Use **日历设置 → 关于** to check manually or turn off startup checks. For offline use, also disable holiday refresh.
-
-Before upgrading, export a backup and note your data folder under **日历设置 → 高级**. Exit the old app from the tray, choose an empty program folder and select the original data directory. Check your tasks and notes before removing the old app. Keep **同步删除本地数据** unchecked when removing any version that shares this folder.
-
-## Move to a new computer
-
-Use **导出存档** in the main menu. Copy the resulting `MyCalender-YYYYMMDD.json` file to the other computer. Open **导入存档** in MyCalender v1.0 or later and review the counts before confirming. Import replaces the current calendar. Export the destination calendar first if you want to keep it. Ctrl+Z can undo an import during the same session.
-
-The file contains tasks, recurrence, completion, reminders, sticky notes and day colors. Use v1.0.1 or later on both computers to preserve note checkmarks and pins. Older plain-text notes open with one unchecked item per line. Machine preferences, cached holidays and undo history stay local. The archive is plain text. Keep it private.
-
-For manual transfer, exit the app on both machines using its tray menu. Back up the destination data directory. Copy the source `tasks.json` into the destination data directory with the same name. You may also copy a menu export there and rename it to `tasks.json`. Keep the destination's `data.path` and `settings.json`. For an upgrade, close the old app, install into a fresh program folder and choose the existing data folder. Back up first. MyCalender v1.0 reads version 2 files and writes version 3 when saving. Older apps cannot open version 3.
-
-## Uninstall
-
-Exit MyCalender from the system tray. Run `Uninstall.exe` in the installed program folder. By default it removes the installed files and the matching desktop shortcut and keeps your data. To erase the current calendar, select **同步删除本地数据**, check the displayed folder and confirm the permanent deletion. This removes the current calendar, notes, settings, automatic backups and holiday cache. Separately exported archives and previous data locations remain untouched. After the uninstaller exits, Windows PowerShell removes its executable and the program folder if empty. If PowerShell is blocked, the uninstaller may remain.
-
-Version 1.0 did not include an uninstaller. To upgrade from 1.0, export a backup, exit the old app and install into a new program folder using the existing data folder. Verify the calendar before removing the old program files.
-
-## Storage and privacy
-
-- The program folder holds the executable, dependencies, bundled holiday files, notices and `data.path`. The data folder holds `tasks.json`, `settings.json`, previous versions ending in `.bak` and optional annual holiday cache files. Advanced settings can copy your data to a new empty folder, leaving the original in place.
-- The app tries a local backup when a file is missing or malformed. Keep an independent archive for recovery.
-- Online holiday refresh is enabled by default. The app requests a public year file from [holiday-cn](https://github.com/NateScarlet/holiday-cn) via jsDelivr with GitHub as fallback. Turn off online updates in advanced settings for offline use. Tasks and notes are never included in holiday requests.
-- Reminders require the app to be running and Windows notifications enabled. Hiding calendar contents suppresses reminder balloons. Hiding content is a display option, not encryption or access control.
-
-## Development and licensing
-
-See [building, testing and releases](CONTRIBUTING.md) and the [architecture notes](docs/architecture.md).
-
-[MIT license](LICENSE). Holiday data is distributed under [NateScarlet's MIT license](src/Assets/Holidays/LICENSE). The installer includes dependency notices and the holiday license.
+[MIT 许可](LICENSE) · [中国大陆节假日数据](https://github.com/NateScarlet/holiday-cn)（[许可](src/Assets/Holidays/LICENSE)）

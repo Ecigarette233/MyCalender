@@ -13,17 +13,22 @@
    <Grid x:Name="Bar" MouseLeftButtonDown="DragHeader" Margin="0,0,0,4"
          MouseEnter="Reveal" MouseLeave="Conceal">
      <StackPanel x:Name="LeftTools" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0" HorizontalAlignment="Left">
-       <Button x:Name="MonthMode" Content="月" ToolTip="月视图" Click="ToMonth" Padding="9,4"/>
-       <Border Width="1" Height="12" Background="{Binding Foreground, ElementName=Heading}" Opacity=".32"/>
-       <Button x:Name="WeekMode" Content="周" ToolTip="周视图" Click="ToWeek" Padding="9,4"/>
+       <Button x:Name="MonthMode" Content="月视图" Click="ToMonth" Padding="7,5"/>
+       <Button x:Name="WeekMode" Content="周视图" Click="ToWeek" Padding="7,5"/>
      </StackPanel>
      <Button x:Name="Heading" HorizontalAlignment="Center" VerticalAlignment="Center"
              FontSize="14" Click="PickDate" ToolTip="选择日期 · Home 回到今天" Padding="10,4"/>
      <StackPanel x:Name="RightTools" HorizontalAlignment="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0">
-       <Button Click="NotesClick" FontFamily="Segoe MDL2 Assets" Content="&#xE70B;" ToolTip="便签" Padding="8,7"/>
-       <Button Click="PrevClick" FontFamily="Segoe MDL2 Assets" Content="&#xE72B;" ToolTip="上一页  Page Up" Padding="9,7"/>
-       <Button Click="NextClick" FontFamily="Segoe MDL2 Assets" Content="&#xE72A;" ToolTip="下一页  Page Down" Padding="9,7"/>
-       <Button x:Name="MenuButton" FontFamily="Segoe MDL2 Assets" Content="&#xE700;" Click="ShowMenu" ToolTip="菜单与设置" Padding="9,7"/>
+       <Button Click="GoalsClick" ToolTip="目标倒数日" AutomationProperties.Name="目标倒数日">
+         <Path Stroke="{Binding Foreground, ElementName=Heading}" StrokeThickness="1.1" Data="M1,1 H13 M1,15 H13 M3,1 V4 L11,12 V15 M11,1 V4 L3,12 V15 M4,4 H10"/>
+       </Button>
+       <Button Click="BatchClick" ToolTip="批量添加任务与模板" AutomationProperties.Name="批量添加任务">
+         <Path Stroke="{Binding Foreground, ElementName=Heading}" StrokeThickness="1.2" Data="M0,2 H2 M4,2 H15 M0,7 H2 M4,7 H10 M0,12 H2 M4,12 H8 M12,9 V15 M9,12 H15"/>
+       </Button>
+       <Button Click="NotesClick" FontFamily="Segoe MDL2 Assets" Content="&#xE70B;" ToolTip="便签"/>
+       <Button Click="PrevClick" FontFamily="Segoe MDL2 Assets" Content="&#xE72B;" ToolTip="上一页  Page Up"/>
+       <Button Click="NextClick" FontFamily="Segoe MDL2 Assets" Content="&#xE72A;" ToolTip="下一页  Page Down"/>
+       <Button x:Name="MenuButton" FontFamily="Segoe MDL2 Assets" Content="&#xE700;" Click="ShowMenu" ToolTip="菜单与设置"/>
      </StackPanel>
    </Grid>
    <Grid x:Name="Days" Grid.Row="1" ClipToBounds="True"/>

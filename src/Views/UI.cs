@@ -81,6 +81,18 @@ internal static class UI
         return frame;
     }
 
+    public static Brush WidgetInk(Color color) =>
+        color.R*.299+color.G*.587+color.B*.114>155 ? Paint("#343638") : Brushes.White;
+
+    public static void PositionWidget(Window sheet,double x,double y)
+    {
+        var dpi=VisualTreeHelper.GetDpi(sheet.Owner).DpiScaleX;
+        var area=System.Windows.Forms.Screen.FromPoint(
+            new System.Drawing.Point((int)(x*dpi),(int)(y*dpi))).WorkingArea;
+        sheet.Left=Clamp(x,area.Left/dpi,area.Right/dpi-sheet.Width);
+        sheet.Top=Clamp(y,area.Top/dpi,area.Bottom/dpi-sheet.Height);
+    }
+
     public static void Near(Window window, FrameworkElement anchor)
     {
         var origin = anchor.PointToScreen(new Point());
