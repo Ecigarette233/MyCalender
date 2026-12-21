@@ -29,6 +29,7 @@ internal sealed record Settings
     public bool AutoHide { get; set; }
     public bool Sunday { get; set; }
     public DateTime? Semester { get; set; }
+    public DateTime? SemesterEnd { get; set; }
     public int Bullet { get; set; } = 1;
     public int Gap { get; set; } = 1;
     public int Spacing { get; set; } = 1;
@@ -121,9 +122,12 @@ internal sealed record CardStyle
     public bool Hidden { get; init; }
     public double? Left { get; init; }
     public double? Top { get; init; }
-    public string Background { get; init; } = "#173D45";
-    public int Shade { get; init; } = 82;
-    public int Size { get; init; } = 32;
+    public const double DefaultWidth=280, DefaultHeight=86, MinWidth=204, MinHeight=62;
+    public double Width { get; init; } = DefaultWidth;
+    public double Height { get; init; } = DefaultHeight;
+    public string Background { get; init; } = "#F9FCFC";
+    public int Shade { get; init; } = 84;
+    public int Size { get; init; } = 47;
 }
 
 internal sealed record Goal(Guid Id,DateTime Date,string Title,CardStyle Style);
@@ -191,7 +195,10 @@ internal static class Dates
     public static int? TeachingWeek(DateTime start, Settings s)
     {
         if (s.Semester is not DateTime term) return null;
-        int delta=(start-WeekStart(term.Date,s.Sunday && !s.WeekdaysOnly)).Days;
+        bool sunday=s.Sunday && !s.WeekdaysOnly;
+        start=WeekStart(start,sunday);
+        if(s.SemesterEnd is DateTime end && start>WeekStart(end,sunday)) return null;
+        int delta=(start-WeekStart(term.Date,sunday)).Days;
         return delta<0 ? null : 1+delta/7;
     }
 

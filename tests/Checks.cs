@@ -155,6 +155,21 @@ public partial class MainWindow
         Check(Dates.WeekNumber(termDay)=="52" && Dates.TeachingWeek(termDay,prefs)==17 &&
             Controls<TextBlock>(Days).Any(t=>t.Text=="教17"),"natural and academic weeks");
         Snapshot(this,"weeks");
+        prefs.SemesterEnd=new DateTime(2027,1,6);
+        var lastWeek=new DateTime(2027,1,4);
+        Check(Dates.TeachingWeek(lastWeek,prefs)==19 && Dates.TeachingWeek(lastWeek.AddDays(7),prefs)==null &&
+            Dates.TeachingWeek(new DateTime(2026,8,24),prefs)==null,"inclusive cross-year teaching week cutoff");
+        var termFile=Path.Combine(Storage.Folder,"term.json");
+        Storage.Save(termFile,prefs);
+        Check(Storage.Parse<Settings>(termFile).SemesterEnd==prefs.SemesterEnd,"semester end persistence");
+        Navigate(lastWeek);
+        Check(Controls<TextBlock>(Days).Any(t=>t.Text=="教19") && !Controls<TextBlock>(Days).Any(t=>t.Text=="教20"),"month cutoff");
+        Click(this,"周视图");
+        Navigate(lastWeek.AddDays(7));
+        Check(!Controls<TextBlock>(Days).Any(t=>t.Text.StartsWith("教")) &&
+            Controls<TextBlock>(Days).Any(t=>t.Text==Dates.WeekNumber(lastWeek.AddDays(7))),"week cutoff retains natural week");
+        Click(this,"月视图");
+        prefs.SemesterEnd=null;
         prefs.Semester=null;
         Navigate(today);
         Snapshot(this,"aligned");
@@ -483,6 +498,30 @@ public partial class MainWindow
         Check(goalViews.Count==2 && SaveGoal(goal with { Style=goal.Style with { Hidden=true } }) &&
             !goalViews.ContainsKey(goal.Id),"hide one card");
         Check(SaveGoal(goal) && agenda.Goals.Single().Style==goal.Style,"reveal preserves locked position");
+        var lockedCard=goalViews[goal.Id];
+        RememberCard(lockedCard,true);
+        Check(lockedCard.ResizeMode==ResizeMode.NoResize && agenda.Goals.Single().Style==goal.Style,"card lock");
+        SaveGoal(goal with { Style=goal.Style with { Locked=false } });
+        var resized=goalViews[goal.Id];
+        var neighbor=goalViews.Single(p=>p.Key!=goal.Id).Value;
+        resized.Left=neighbor.Left+5;
+        resized.Top=neighbor.Top+neighbor.ActualHeight+11;
+        RememberCard(resized,true);
+        Check(Math.Abs(resized.Left-neighbor.Left)<1 && Math.Abs(resized.Top-neighbor.Top-neighbor.ActualHeight-8)<1,"snap cards");
+        resized.Left=neighbor.Left+5;
+        RememberCard(resized,false);
+        Check(Math.Abs(resized.Left-neighbor.Left-5)<1,"bypass snap");
+        resized.Width=354;
+        resized.Height=108;
+        resized.UpdateLayout();
+        RememberCard(resized,false);
+        var saved=Storage.Parse<Agenda>(Storage.Items).Goals.Single().Style;
+        Check(Math.Abs(saved.Width-354)<1 && Math.Abs(saved.Height-108)<1,"resize persists");
+        Snapshot(resized,"goal-wide");
+        resized.Width=204;
+        resized.Height=62;
+        resized.UpdateLayout();
+        Snapshot(resized,"goal-small");
         Check(Commit(before) && goalViews.Count==0,"restore previous calendar");
         Navigate(day);
     }

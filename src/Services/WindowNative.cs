@@ -42,8 +42,13 @@ public partial class MainWindow
     {
         const int wmNcHitTest = 0x84;
         if (message != wmNcHitTest || (prefs.Locked && !originalBounds.HasValue) || WindowState != WindowState.Normal) return 0;
-        var point = PointFromScreen(new Point((short)lParam, (short)(lParam >> 16)));
-        double right = ActualWidth - point.X, bottom = ActualHeight - point.Y;
+        return ResizeEdge(this,lParam,ref handled);
+    }
+
+    private static nint ResizeEdge(Window window,nint lParam,ref bool handled)
+    {
+        var point = window.PointFromScreen(new Point((short)lParam, (short)(lParam >> 16)));
+        double right = window.ActualWidth - point.X, bottom = window.ActualHeight - point.Y;
         const int edge = 6, corner = 12;
         const int leftEdge=10, rightEdge=11, topEdge=12, topLeft=13, topRight=14;
         const int bottomEdge=15, bottomLeft=16, bottomRight=17;

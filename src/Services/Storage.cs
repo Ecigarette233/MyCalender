@@ -136,6 +136,7 @@ internal static class Storage
             {
                 ValidateColor(card.Background);
                 if(card.Size is <20 or >56 || card.Shade is <5 or >100 ||
+                    card.Width is <CardStyle.MinWidth or >1000000 || card.Height is <CardStyle.MinHeight or >1000000 ||
                     Math.Abs(card.Left??0)>1000000 || Math.Abs(card.Top??0)>1000000)
                     throw new JsonException("倒数日样式无效。");
             }
@@ -147,6 +148,7 @@ internal static class Storage
         }
         if (result is Settings s)
         {
+            if(s.Semester==null || s.SemesterEnd<s.Semester) s.SemesterEnd=null;
             if (s.View is < 0 or > 3 || s.Rows is < 1 or > 8 || s.Columns is < 1 or > 14 ||
                 s.Size is < 8 or > 48 || s.DaySize is < 8 or > 48 || s.Shade is < 0 or > 100 ||
                 s.Past is < 0 or > 7 || s.Bullet is < 0 or > 2 || s.Gap is < 0 or > 10 ||

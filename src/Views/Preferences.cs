@@ -184,8 +184,18 @@ public partial class MainWindow
                         Flag("显示自然周数",prefs.WeekNumbers,v=>prefs.WeekNumbers=v);
                         Flag("显示教学周数",prefs.TeachingWeeks,v=>prefs.TeachingWeeks=v);
                         var term=new DatePicker { SelectedDate=prefs.Semester,Width=155 };
-                        term.SelectedDateChanged+=(_,_)=>{prefs.Semester=term.SelectedDate?.Date; Apply();};
+                        var end=new DatePicker { SelectedDate=prefs.SemesterEnd,Width=155,
+                            DisplayDateStart=prefs.Semester,IsEnabled=prefs.Semester.HasValue };
+                        term.SelectedDateChanged+=(_,_)=>{
+                            prefs.Semester=term.SelectedDate?.Date;
+                            if(prefs.Semester==null || end.SelectedDate<prefs.Semester) end.SelectedDate=null;
+                            end.DisplayDateStart=prefs.Semester;
+                            end.IsEnabled=prefs.Semester.HasValue;
+                            Apply();
+                        };
+                        end.SelectedDateChanged+=(_,_)=>{prefs.SemesterEnd=end.SelectedDate?.Date; Apply();};
                         Line("教学周起始日（所在周为第 1 周）",term);
+                        Line("教学周截止日（含当周，留空不限）",end);
                         Flag("只看周一至周五",prefs.WeekdaysOnly,v=>prefs.WeekdaysOnly=v);
                         Flag("周日为每周第一天",prefs.Sunday,v=>prefs.Sunday=v);
                     }
