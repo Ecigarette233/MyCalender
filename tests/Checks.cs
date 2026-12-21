@@ -147,13 +147,18 @@ public partial class MainWindow
         Check(Enumerable.Range(0,3).All(i=>holidays.Get(day.AddDays(i))?.IsOffDay==true),"January holiday");
         Check(!holidays.IsWorkday(day) && holidays.IsWorkday(new DateTime(2026,1,4)),"adjusted workday");
         Check(Controls<TextBlock>(cells[day]).Any(t=>t.Text=="休"),"holiday label");
+        // Windows can cap the requested window size on smaller CI desktops.
+        var originalSize=RenderSize;
         double width=cells[day].ActualWidth;
         AdjustBounds();
-        Width=800;Height=500;UpdateLayout();
+        Width=Math.Max(MinWidth,originalSize.Width*0.75);
+        Height=Math.Max(MinHeight,originalSize.Height*0.75);
         CheckGrid();
-        Check(cells[day].ActualWidth<width,"resizing");
+        Check(cells[day].ActualWidth<width && ActualHeight<originalSize.Height,"resizing");
         CancelBounds(this,new RoutedEventArgs());
-        Check(Math.Abs(Width-1120)<2,"revert");
+        CheckGrid();
+        Check(Math.Abs(ActualWidth-originalSize.Width)<2 && Math.Abs(ActualHeight-originalSize.Height)<2,
+            $"restore size (expected {originalSize}, actual {RenderSize})");
         var editCheck=Dispatcher.InvokeAsync(()=>
         {
             var editor=OwnedWindows.Cast<Window>().Single(w=>w.IsVisible);
