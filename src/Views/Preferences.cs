@@ -257,7 +257,11 @@ public partial class MainWindow
                     body.Children.Add(Button("将数据复制到新文件夹并切换",()=>{ChangeFolder(window);Open(4);}));
                     break;
                 case 5:
-                    Section("MyCalender   "+typeof(App).Assembly.GetName().Version!.ToString(3));
+                    Section("MyCalender   "+Updates.Tag(Updates.Current));
+                    Flag("启动软件时检查 GitHub 更新",prefs.CheckUpdates,v=>prefs.CheckUpdates=v);
+                    Line("软件更新",Button("检查更新",()=>CheckForUpdates(window)));
+                    Describe("仅检查正式版。发现新版时提示打开 GitHub 下载页，不会自动安装。");
+                    Section("使用说明");
                     Describe("双击日期编辑任务，回车新增一行，Ctrl+B 切换粗体，Ctrl+Enter 保存，Esc 取消。拖动任务可改期，右键查看更多操作。");
                     Describe("Ctrl+F 搜索   ·   Ctrl+Z 撤销   ·   Ctrl+Y 重做\nPage Up / Page Down 翻页   ·   Home 回到今天");
                     Describe("MIT 许可   ·   节假日数据来自 NateScarlet / holiday-cn，按年份缓存。提醒需要程序运行并允许 Windows 通知。");

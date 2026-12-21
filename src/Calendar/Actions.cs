@@ -99,6 +99,7 @@ public partial class MainWindow
     {
         var menu = new ContextMenu();
         MenuItem(menu,"编辑当天",()=>Edit(day,cell));
+        MenuItem(menu,"批量添加任务",()=>BatchEdit(day),!privateMode);
         MenuItem(menu,"粘贴任务",()=>
         {
             if (copied != null) Commit(agenda with { Tasks = [..agenda.Tasks,copied with { Date=day,Id=Guid.NewGuid() }] });

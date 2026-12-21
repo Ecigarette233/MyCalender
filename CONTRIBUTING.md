@@ -19,6 +19,8 @@ Before submitting a change, run the checks, review the diff and explain the user
 
 ## Publishing
 
+Use three numeric components in the project file. Increase the major number for incompatible changes, the minor number for compatible features and the patch number for fixes. For example, `1.1.0`, `1.1.1` and `1.2.0` use tags `v1.1`, `v1.1.1` and `v1.2`. Never reuse a published tag. The optional `Checks.exe --check-updates` probe contacts the live Releases API. The regular tests run offline.
+
 1. Update `Version` in `src/MyCalender.csproj`. Review the release on a clean checkout. Preserve the license files.
 2. Push the source tree to the intended GitHub repository. Exclude build outputs, local data and SDK caches. Check the Windows workflow result on the commit.
 3. When ready to publish, push a matching tag. Omit the final zero patch number, so `1.0.0` uses `v1.0` and `1.0.1` uses `v1.0.1`. A version-tag push runs the checks and creates a Release with the installer and SHA-256 file. The release job alone has repository write permission. A manual run only builds the artifact.

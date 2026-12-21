@@ -1,18 +1,44 @@
 using System;
 using System.Drawing;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
-using Microsoft.VisualBasic.FileIO;
+using System.Security.Cryptography;
 
 namespace MyCalenderSetup
 {
     public static class Uninstall
     {
         const string Title="卸载 MyCalender";
+
+        public static Form Confirm(string data)
+        {
+            var form=new Form();
+            Dialog.Header(form,Title,"将移除应用和指向此安装目录的桌面快捷方式。",320);
+            Dialog.Caption(form,"当前数据目录",25,96,false);
+            var path=Dialog.PathBox(form,data ?? "未找到独立数据目录",124,492);
+            path.ReadOnly=true;
+            path.BackColor=Color.White;
+            var erase=new CheckBox { Name="erase",Text="同步删除本地数据",Location=new Point(28,177),AutoSize=true,Enabled=data!=null };
+            form.Controls.Add(erase);
+            var hint=Dialog.Caption(form,"默认保留日历、便签和设置。",25,205,true);
+            var cancel=Dialog.Action(form,"取消",310,260,90,Color.White);
+            cancel.DialogResult=DialogResult.Cancel;
+            form.CancelButton=cancel;
+            var remove=Dialog.Action(form,"卸载",412,260,108,Dialog.Red);
+            remove.DialogResult=DialogResult.OK;
+            erase.CheckedChanged+=delegate {
+                hint.Text=erase.Checked ? "将永久删除日历、便签、设置及自动备份。此操作无法撤销。" : "默认保留日历、便签和设置。";
+                hint.ForeColor=erase.Checked ? Dialog.Red : Dialog.Muted;
+            };
+            form.ActiveControl=cancel;
+            form.ResumeLayout(true);
+            return form;
+        }
 
         [STAThread]
         static void Main()
@@ -24,25 +50,9 @@ namespace MyCalenderSetup
                 if (!File.Exists(Path.Combine(program,"data.path")) && !File.Exists(Path.Combine(program,"MyCalender.exe")))
                     throw new IOException("请在 MyCalender 安装目录中运行卸载程序。");
                 string data=DataFolder(program);
-                using (var form=new Form { Text=Title,ClientSize=new Size(520,248),Font=new Font("Microsoft YaHei UI",10),
-                    BackColor=Color.FromArgb(27,38,46),ForeColor=Color.White,FormBorderStyle=FormBorderStyle.FixedDialog,
-                    StartPosition=FormStartPosition.CenterScreen,MaximizeBox=false,MinimizeBox=false })
+                using (var form=Confirm(data))
                 {
-                    var erase=new CheckBox { Text="同步删除本地数据",Location=new Point(24,66),AutoSize=true,Enabled=data!=null };
-                    var cancel=new Button { Text="取消",DialogResult=DialogResult.Cancel,Location=new Point(278,188),
-                        Size=new Size(96,36),FlatStyle=FlatStyle.Flat };
-                    form.Controls.AddRange(new Control[] {
-                        new Label { Text="将移除程序和桌面快捷方式，默认保留日历和便签。",AutoSize=true,Location=new Point(22,22) },
-                        erase,
-                        new TextBox { Text=data ?? "找不到独立数据目录，仅移除程序。",ReadOnly=true,Multiline=true,
-                            BackColor=form.BackColor,ForeColor=Color.LightGray,BorderStyle=BorderStyle.None,
-                            Location=new Point(26,100),Size=new Size(465,68),ScrollBars=ScrollBars.Vertical },
-                        cancel,
-                        new Button { Text="卸载",DialogResult=DialogResult.OK,Location=new Point(394,188),
-                            Size=new Size(96,36),FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(156,66,65) }
-                    });
-                    form.CancelButton=cancel;
-                    form.ActiveControl=cancel;
+                    var erase=(CheckBox)form.Controls["erase"];
                     if (form.ShowDialog()!=DialogResult.OK) return;
                     if (erase.Checked && MessageBox.Show("将永久删除此目录中的日历、便签、设置、自动备份和节假日缓存。\n\n"+
                         data+"\n\n此操作无法撤销。确认删除并卸载？",Title,MessageBoxButtons.YesNo,
@@ -55,18 +65,37 @@ namespace MyCalenderSetup
                         Remove(program,Shortcut.Desktop,erase.Checked ? data : null);
                     }
                     string result=erase.Checked ? "卸载已完成，已删除本地数据。" : "卸载已完成，未删除本地数据。";
-                    // The running image can be moved to the Recycle Bin, but cannot be unlinked in place.
-                    try
-                    {
-                        Environment.CurrentDirectory=Path.GetDirectoryName(program);
-                        FileSystem.DeleteFile(Application.ExecutablePath,UIOption.OnlyErrorDialogs,RecycleOption.SendToRecycleBin);
-                        RemoveEmpty(program);
-                    }
-                    catch (Exception) { result+="\n请关闭此窗口后检查安装目录，手动移除剩余的卸载程序。"; }
+                    Environment.CurrentDirectory=Path.GetDirectoryName(program);
+                    using (var cleanup=Finish(program,Process.GetCurrentProcess().Id)) { }
                     MessageBox.Show(result,Title);
                 }
             }
             catch (Exception error) { MessageBox.Show(error.Message,"卸载未完成"); }
+        }
+
+        // A separate process waits for our executable to be unlocked. No temporary files or interpolated commands.
+        public static Process Finish(string program,int owner)
+        {
+            if (!RegularDirectory(program)) throw new IOException("程序目录已变更。");
+            string exe=Path.Combine(program,"Uninstall.exe");
+            var start=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe"),
+                "-NoLogo -NoProfile -NonInteractive -Command -") {
+                UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,
+                WorkingDirectory=Environment.SystemDirectory
+            };
+            start.EnvironmentVariables["MYCALENDER_DIR"]=program;
+            start.EnvironmentVariables["MYCALENDER_OWNER"]=owner.ToString();
+            using (var hash=SHA256.Create())
+            using (var input=File.OpenRead(exe))
+                start.EnvironmentVariables["MYCALENDER_HASH"]=BitConverter.ToString(hash.ComputeHash(input)).Replace("-","");
+            var process=Process.Start(start);
+            using (var source=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("finish")))
+            using (var writer=process.StandardInput)
+            {
+                writer.WriteLine(source.ReadToEnd());
+                writer.WriteLine();
+            }
+            return process;
         }
 
         static bool RegularDirectory(string path)

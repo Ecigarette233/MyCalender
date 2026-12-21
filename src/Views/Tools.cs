@@ -22,6 +22,7 @@ public partial class MainWindow
     {
         var menu=new ContextMenu { MinWidth=190 };
         MenuItem(menu,"内容搜索",()=>Search(sender,args),shortcut:"Ctrl+F");
+        MenuItem(menu,"批量添加任务",()=>BatchEdit(focus),!privateMode);
         MenuItem(menu,"选择日期",()=>PickDate(sender,args));
         if (focus!=Dates.Today) MenuItem(menu,"回到今天",()=>Navigate(Dates.Today),shortcut:"Home");
         if (history.Count>0) MenuItem(menu,"撤销",Undo,shortcut:"Ctrl+Z");

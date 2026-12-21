@@ -24,6 +24,7 @@ internal sealed record Settings
     public bool WeekdaysOnly { get; set; }
     public bool Holidays { get; set; } = true;
     public bool Online { get; set; } = true;
+    public bool CheckUpdates { get; set; } = true;
     public bool AutoHide { get; set; }
     public bool Sunday { get; set; }
     public DateTime? Semester { get; set; }

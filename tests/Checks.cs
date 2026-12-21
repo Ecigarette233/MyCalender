@@ -27,6 +27,11 @@ internal static class Checks
             var root=Path.Combine(AppContext.BaseDirectory,"checks",Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
             if (args.Length==0) Run(root);
+            else if (args.Single()=="--check-updates")
+            {
+                var latest=Updates.Latest().GetAwaiter().GetResult() ?? throw new IOException("GitHub release unavailable");
+                Console.WriteLine("GitHub latest stable release: "+Updates.Tag(latest));
+            }
             else InstallerCheck.Run(root,args.Single());
             return 0;
         }
@@ -47,7 +52,7 @@ internal static class Checks
         File.WriteAllText(Path.Combine(AppContext.BaseDirectory,"data.path"),root);
         if (Storage.Folder!=root) throw new InvalidOperationException("Test directory was not isolated");
         var data=Storage.Load(Storage.Items,new Agenda {Tasks=[]});
-        var window=new MainWindow(new Settings {Online=false},data);
+        var window=new MainWindow(new Settings {Online=false,CheckUpdates=false},data);
         window.Show();
         window.Verify();
         window.Close();
@@ -129,6 +134,13 @@ public partial class MainWindow
     internal void Verify()
     {
         Check(tray.Text=="MyCalender","tray tooltip");
+        const string stable="""{"tag_name":"v1.10","draft":false,"prerelease":false}""";
+        Check(Updates.Tag(new Version(1,1,0))=="v1.1" && Updates.Tag(new Version(1,1,1))=="v1.1.1" &&
+              Updates.StableVersion(stable)>new Version(1,9,9) &&
+              Updates.StableVersion(stable.Replace("1.10","1.1"))==new Version(1,1,0) &&
+              Updates.StableVersion(stable.Replace("1.10","1.0.1"))==new Version(1,0,1) &&
+              Updates.StableVersion(stable.Replace("false","true"))==null &&
+              Updates.StableVersion(stable.Replace("1.10","1.1-beta"))==null,"stable version comparison");
         Width = 1092;
         Height = 743.3333333333334;
         Navigate(today);
@@ -216,6 +228,42 @@ public partial class MainWindow
         Check(weekly.Occurs(day.AddDays(7),holidays) && !weekly.Toggle(day).Finished(day.AddDays(7)),"recurrence");
         Check(Dates.Layout(new DateTime(2026,3,1),prefs).GetLength(0)==6,"six weeks");
         Snapshot(this,"calendar");
+        var batchCheck=Dispatcher.InvokeAsync(()=>{
+            var dialog=OwnedWindows.Cast<Window>().Single(w=>w.IsVisible);
+            try
+            {
+                var fields=Controls<TextBox>(dialog).ToArray();
+                fields[0].Text="考试";
+                var table=new DataObject(DataFormats.UnicodeText,"数学\t2027-01-08\t09:30\tA101\r\n英语\t2027-02-30\t14:00\tB302");
+                fields[1].RaiseEvent(new DataObjectPastingEventArgs(table,false,DataFormats.UnicodeText));
+                Check(fields[1].Text=="数学" && fields[8].Text=="B302","paste spreadsheet rows");
+                Controls<ComboBox>(dialog).Single().SelectedIndex=4;
+                Click(dialog,"添加任务");
+                Check(dialog.IsVisible && agenda.Tasks.Count==2,"invalid batch rolls back");
+                fields[6].Text="2027-01-10";
+                fields[9].Text="计算机组成原理";
+                fields[10].Text="2027-01-12";
+                fields[11].Text="10:00";
+                fields[12].Text="C203";
+                fields[9].Focus();
+                Snapshot(dialog,"batch");
+                Click(dialog,"添加任务");
+            }
+            finally { if (dialog.IsVisible) dialog.Close(); }
+        },DispatcherPriority.ApplicationIdle);
+        BatchEdit(day);
+        batchCheck.Task.GetAwaiter().GetResult();
+        Check(agenda.Tasks.Count==5 && agenda.Tasks[2].Title=="考试 · 数学（A101）" &&
+              agenda.Tasks[2].Time==new TimeSpan(9,30,0) && agenda.Tasks[3].Lead==30,"batch tasks");
+        var sampleRow=new BatchRow();
+        sampleRow.Title.Text="测试";
+        sampleRow.Date.Text="2027/1/8";
+        Check(sampleRow.Read("","#331144",-1)?.Ink=="#331144","batch color");
+        sampleRow.Ink="#6789AB";
+        Check(sampleRow.Read("","#331144",-1)?.Ink=="#6789AB","row color override");
+        Undo();
+        Navigate(day);
+        Check(agenda.Tasks.Count==2,"undo batch in one step");
         var menu=MainMenu(MenuButton,new RoutedEventArgs());
         menu.IsOpen=true;
         Snapshot(menu,"menu");
@@ -237,7 +285,9 @@ public partial class MainWindow
             Check(Prefix(1).StartsWith("•"),"bullet preview");
             Click(settings,"数字编号");
             Snapshot(settings,"cell-options");
-            foreach(var name in new[]{"单元格","字体和颜色","便签","高级","关于","日历"}) Click(settings,name);
+            foreach(var name in new[]{"单元格","字体和颜色","便签","高级","关于"}) Click(settings,name);
+            Snapshot(settings,"updates");
+            Click(settings,"日历");
             Snapshot(settings,"settings");
             settings.Close();
         },DispatcherPriority.ApplicationIdle);

@@ -1,4 +1,4 @@
-# MyCalender v1.0.1
+# MyCalender v1.1
 
 A small, transparent desktop calendar for Windows x64. Plan a week, edit tasks in place and keep sticky notes beside your calendar. The interface is in Simplified Chinese.
 
@@ -24,7 +24,7 @@ The installer is unsigned. It uses the existing Windows desktop runtime and does
 | Notes | Check off individual items. Drag the header to move a note or use the pin to keep it on top. The gear opens appearance settings, note management and the hide command. Changes save automatically. The first visible note shows countdowns. |
 | Holidays | Bundled mainland China schedules for 2025–2027. Green marks indicate days off. Orange marks indicate make-up workdays. Without a schedule the workday rule uses Monday through Friday. |
 
-[Settings preview](docs/settings.png) · [Checklist preview](docs/note.png) · [Note manager preview](docs/notes.png)
+[Settings preview](docs/settings.png) · [Checklist preview](docs/note.png) · [Note manager preview](docs/notes.png) · [Batch editor](docs/batch.png)
 
 | Shortcut | Action |
 | --- | --- |
@@ -34,6 +34,23 @@ The installer is unsigned. It uses the existing Windows desktop runtime and does
 | Ctrl+F | Find tasks by title |
 | Ctrl+B | Toggle bold in the editor |
 | Ctrl+Z / Ctrl+Y | Undo or redo in the main calendar (up to 40 changes per session) |
+
+## Add a batch of tasks
+
+Choose **批量添加任务** from the main menu or right-click a day. Enter one item per row or paste a spreadsheet into an empty task name field. Use the columns below in order. The last two columns are optional unless you enable a reminder, which requires a time.
+
+| Task | Date | Time | Location |
+| --- | --- | --- | --- |
+| Mathematics | 2027-01-08 | 09:30 | A101 |
+| English | 2027-01-10 | 14:00 | B302 |
+
+Set a shared prefix, reminder and color as needed. Choosing a batch color resets all row colors. Click an individual swatch to override it. Ctrl+Enter saves the batch. Invalid dates and duplicate tasks block the whole save. One Ctrl+Z in the main calendar undoes the batch.
+
+## Updates
+
+Starting with v1.1, the app checks the public GitHub Releases API at launch. It sends the app version and no calendar data. Only a newer stable release triggers a prompt. Accepting opens the download page. Installation remains manual. Use **日历设置 → 关于** to check manually or turn off startup checks. For offline use, also disable holiday refresh.
+
+Before upgrading, export a backup and note your data folder under **日历设置 → 高级**. Exit the old app from the tray, choose an empty program folder and select the original data directory. Check your tasks and notes before removing the old app. Keep **同步删除本地数据** unchecked when removing any version that shares this folder.
 
 ## Move to a new computer
 
@@ -45,7 +62,7 @@ For manual transfer, exit the app on both machines using its tray menu. Back up 
 
 ## Uninstall
 
-Exit MyCalender from the system tray. Run `Uninstall.exe` in the installed program folder. By default it removes the installed files and the matching desktop shortcut and keeps your data. To erase the current calendar, select **同步删除本地数据**, check the displayed folder and confirm the permanent deletion. This removes the current calendar, notes, settings, automatic backups and holiday cache. Separately exported archives and previous data locations remain untouched. If Windows cannot recycle the running uninstaller, close it and remove the remaining `Uninstall.exe` manually.
+Exit MyCalender from the system tray. Run `Uninstall.exe` in the installed program folder. By default it removes the installed files and the matching desktop shortcut and keeps your data. To erase the current calendar, select **同步删除本地数据**, check the displayed folder and confirm the permanent deletion. This removes the current calendar, notes, settings, automatic backups and holiday cache. Separately exported archives and previous data locations remain untouched. After the uninstaller exits, Windows PowerShell removes its executable and the program folder if empty. If PowerShell is blocked, the uninstaller may remain.
 
 Version 1.0 did not include an uninstaller. To upgrade from 1.0, export a backup, exit the old app and install into a new program folder using the existing data folder. Verify the calendar before removing the old program files.
 

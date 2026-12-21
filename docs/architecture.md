@@ -1,6 +1,6 @@
 # Architecture
 
-MyCalender is a Windows desktop process with a WPF UI and a local JSON store. The app uses one UI dispatcher and a session mutex. All commands, view changes and file commits run on the UI thread. Only the holiday HTTP requests use asynchronous I/O. Keep large changes measurable because saving an agenda still serializes the full file.
+MyCalender is a Windows desktop process with a WPF UI and a local JSON store. The app uses one UI dispatcher and a session mutex. Commands, view changes and file commits run on the UI thread. Holiday refresh and version checks use asynchronous HTTP requests. Keep large changes measurable because saving an agenda still serializes the full file.
 
 | Component | Responsibility |
 | --- | --- |
@@ -10,6 +10,8 @@ MyCalender is a Windows desktop process with a WPF UI and a local JSON store. Th
 | `src/Calendar/Actions.cs` and `CalendarView.cs` | Save changes, undo and redo, render cells, drag and drop |
 | `src/Views` | Main window, editor, schedule form, preferences, notes, menus and search |
 | `src/Views/Notes.cs` and `NoteList.cs` | Note windows and delayed saves, checklist rows and a single reusable editor per note |
+| `src/Views/BatchEditor.cs` | Validate rows and add independent tasks in one undoable commit |
+| `src/Services/Updates.cs` | Fetch a stable release tag from the project repository and compare numeric versions |
 | `src/Services` | Local storage, public holiday retrieval, reminder timing and native window behavior |
 | `installer` and `scripts` | Folder validation, deployment and packaging |
 | `tests` | Repeatable desktop and installer checks |

@@ -35,37 +35,32 @@ namespace MyCalenderSetup
 
         public Setup()
         {
-            Text = "安装 MyCalender";
-            Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-            ClientSize = new Size(560, 334);
-            StartPosition = FormStartPosition.CenterScreen;
-            FormBorderStyle = FormBorderStyle.FixedSingle;
-            MaximizeBox = false;
-            Font = new Font("Microsoft YaHei UI",10);
-            BackColor = Color.FromArgb(27,38,46);
-            ForeColor = Color.White;
-            Controls.Add(new Label {Text="MyCalender", Font=new Font(Font.FontFamily,18,FontStyle.Bold),
-                Location=new Point(24,18), AutoSize=true});
-            program = PathInput("程序目录（空文件夹，不存在时自动创建）",74,
+            Dialog.Header(this,"安装 MyCalender","程序与数据分开存放，安装时自动创建所需文件夹。",382);
+            program = PathInput("程序目录","请选择空文件夹",95,
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","MyCalender"));
-            data = PathInput("数据目录（可选择已有的 MyCalender 数据）",158,
+            data = PathInput("数据目录","可沿用原有日历和便签",178,
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),"MyCalender"));
-            shortcut = new CheckBox {Text="创建桌面快捷方式", Location=new Point(28,272),AutoSize=true, Checked=true};
+            shortcut = new CheckBox {Text="创建桌面快捷方式", Location=new Point(28,260),AutoSize=true, Checked=true};
             Controls.Add(shortcut);
-            launch = new CheckBox {Text="安装后启动", Location=new Point(214,272),AutoSize=true, Checked=true};
+            launch = new CheckBox {Text="安装后启动", Location=new Point(198,260),AutoSize=true, Checked=true};
             Controls.Add(launch);
-            install = new Button {Text="安装",Location=new Point(410,260),Size=new Size(120,42),
-                FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(22,105,86)};
+            var version=typeof(Setup).Assembly.GetName().Version;
+            Dialog.Caption(this,"v"+version.ToString(version.Build==0 ? 2 : 3)+"    ·    Windows x64",25,331,true);
+            CancelButton=Dialog.Action(this,"取消",310,322,90,Color.White);
+            CancelButton.DialogResult=DialogResult.Cancel;
+            install=Dialog.Action(this,"安装",412,322,108,Dialog.Teal);
+            AcceptButton=install;
             install.Click += StartInstall;
-            Controls.Add(install);
             FormClosing += (s,e) => e.Cancel = installing;
+            ResumeLayout(true);
         }
 
-        TextBox PathInput(string label, int y, string initial)
+        TextBox PathInput(string label,string hint,int y,string initial)
         {
-            Controls.Add(new Label {Text=label,Location=new Point(25,y),AutoSize=true});
-            var box = new TextBox {Text=initial,Location=new Point(28,y+29),Width=414};
-            var browse = new Button {Text="选择…",FlatStyle=FlatStyle.Flat,Location=new Point(453,y+26),Size=new Size(77,32)};
+            Dialog.Caption(this,label,25,y,false);
+            Dialog.Caption(this,hint,99,y+2,true);
+            var box=Dialog.PathBox(this,initial,y+27,398);
+            var browse=Dialog.Action(this,"选择…",436,y+27,84,Color.White);
             browse.Click += delegate
             {
                 using (var picker = new FolderBrowserDialog {Description=label,SelectedPath=box.Text,ShowNewFolderButton=false})
@@ -75,8 +70,6 @@ namespace MyCalenderSetup
                         catch(Exception error) { MessageBox.Show(this,error.Message,"请选择可访问的目录"); }
                     }
             };
-            Controls.Add(box);
-            Controls.Add(browse);
             return box;
         }
 

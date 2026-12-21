@@ -72,6 +72,31 @@ public partial class MainWindow : Window
         ApplySettings();
         Tick();
         SetWindowPos(new WindowInteropHelper(this).Handle, 1, 0,0,0,0,0x13);
+        if (prefs.CheckUpdates) CheckForUpdates();
+    }
+
+    private bool checkingUpdates;
+    private async void CheckForUpdates(Window? manual=null)
+    {
+        if (checkingUpdates)
+        {
+            if (manual!=null) MessageBox.Show(manual,"正在检查更新，请稍后再试。","MyCalender");
+            return;
+        }
+        checkingUpdates=true;
+        var latest=await System.Threading.Tasks.Task.Run(Updates.Latest);
+        checkingUpdates=false;
+        if (closing || manual is { IsVisible:false } || manual==null && !prefs.CheckUpdates) return;
+        if (latest==null || latest<=Updates.Current)
+        {
+            if (manual!=null) MessageBox.Show(manual,latest==null ? "暂时无法连接 GitHub，请稍后重试。" : "当前已是最新版本。","检查更新");
+            return;
+        }
+        var owner=manual ?? this;
+        if (MessageBox.Show(owner,$"发现新版本 {Updates.Tag(latest)}，当前版本为 {Updates.Tag(Updates.Current)}。\n是否打开 GitHub 下载页？",
+            "MyCalender 更新",MessageBoxButton.YesNo,MessageBoxImage.Information)!=MessageBoxResult.Yes) return;
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Updates.Releases) { UseShellExecute=true }); }
+        catch (Win32Exception) { MessageBox.Show(owner,Updates.Releases,"请用浏览器打开"); }
     }
 
     private void Restore()

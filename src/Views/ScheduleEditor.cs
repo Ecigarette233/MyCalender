@@ -8,6 +8,11 @@ namespace MyCalender;
 public partial class MainWindow
 {
     private static readonly int[] Leads = [-1,0,5,15,30,60,1440];
+    private static ComboBox ReminderChoice(int minutes) => new()
+    {
+        ItemsSource=new[]{"关闭","准时","提前 5 分钟","提前 15 分钟","提前 30 分钟","提前 1 小时","提前 1 天"},
+        SelectedIndex=Math.Max(0,Array.IndexOf(Leads,minutes))
+    };
 
     private static void ScheduleEditor(Window parent,Draft draft,DateTime day)
     {
@@ -24,8 +29,7 @@ public partial class MainWindow
             stack.Children.Add(input);
         }
         var time = new TextBox { Text=item.Time?.ToString(@"hh\:mm") ?? "" };
-        var lead = new ComboBox { ItemsSource=new[]{"关闭","准时","提前 5 分钟","提前 15 分钟","提前 30 分钟","提前 1 小时","提前 1 天"},
-            SelectedIndex=Math.Max(0,Array.IndexOf(Leads,item.Lead)) };
+        var lead = ReminderChoice(item.Lead);
         var repeat = new ComboBox { ItemsSource=new[]{"不重复","每日","每周","每月","每年","周一至周五","工作日（含调休）","复习周期"},
             SelectedIndex=(int)item.Repeat };
         var until = new DatePicker { SelectedDate=item.Until };
