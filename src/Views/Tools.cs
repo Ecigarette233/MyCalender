@@ -1,0 +1,147 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using Microsoft.Win32;
+using static MyCalender.UI;
+
+namespace MyCalender;
+
+public partial class MainWindow
+{
+    private void ShowMenu(object sender,RoutedEventArgs args)
+    {
+        var menu=MainMenu((FrameworkElement)sender,args);
+        menu.IsOpen=true;
+    }
+
+    private ContextMenu MainMenu(FrameworkElement sender,RoutedEventArgs args)
+    {
+        var menu=new ContextMenu { MinWidth=190 };
+        MenuItem(menu,"内容搜索",()=>Search(sender,args),shortcut:"Ctrl+F");
+        MenuItem(menu,"选择日期",()=>PickDate(sender,args));
+        if (focus!=Dates.Today) MenuItem(menu,"回到今天",()=>Navigate(Dates.Today),shortcut:"Home");
+        if (history.Count>0) MenuItem(menu,"撤销",Undo,shortcut:"Ctrl+Z");
+        if (future.Count>0) MenuItem(menu,"重做",Redo,shortcut:"Ctrl+Y");
+        menu.Items.Add(new Separator());
+        MenuItem(menu,"调整位置和大小",AdjustBounds);
+        MenuItem(menu,prefs.Locked ? "解锁位置" : "锁定位置",()=>LockClick(null,null));
+        MenuItem(menu,"便签管理",ManageNotes,!privateMode);
+        MenuItem(menu,privateMode ? "显示日历内容" : "隐藏日历内容",()=>{if(!SaveNote())return;privateMode=!privateMode;Render();UpdateNotes();});
+        MenuItem(menu,"隐藏到托盘",Hide);
+        menu.Items.Add(new Separator());
+        MenuItem(menu,"导出存档",Export);
+        MenuItem(menu,"导入存档",Import);
+        MenuItem(menu,"打印当前视图",Print);
+        menu.Items.Add(new Separator());
+        MenuItem(menu,"字体和颜色",()=>Preferences(2));
+        MenuItem(menu,"日历设置",()=>Preferences());
+        MenuItem(menu,"退出 MyCalender",Close);
+        menu.PlacementTarget=sender;
+        menu.Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        menu.HorizontalOffset = sender.ActualWidth - menu.MinWidth;
+        return menu;
+    }
+
+    private void PickDate(object sender,RoutedEventArgs args)
+    {
+        var window=Sheet(this,"选择日期",295,268);
+        var calendar=new Calendar { SelectedDate=focus,DisplayDate=focus,
+            FirstDayOfWeek=DayOfWeek.Monday,DisplayDateStart=new DateTime(1901,1,1),DisplayDateEnd=new DateTime(2199,12,31) };
+        calendar.SelectedDatesChanged+=(_,_)=>{
+            if(calendar.SelectedDate is DateTime selected) { Navigate(selected.Date);window.Close(); }
+        };
+        Frame(window,window.Title).Children.Add(calendar);
+        window.ShowDialog();
+    }
+
+    private void Search(object sender,RoutedEventArgs args)
+    {
+        var window=Sheet(this,"内容搜索",468,454);
+        var frame=Frame(window,window.Title);
+        var input=new TextBox { Margin=new Thickness(0,0,0,10) };
+        DockPanel.SetDock(input,Dock.Top);
+        frame.Children.Add(input);
+        var results=new ListBox { Background=System.Windows.Media.Brushes.Transparent, BorderThickness=new Thickness(0),
+            HorizontalContentAlignment=HorizontalAlignment.Stretch,ItemTemplate=(DataTemplate)window.FindResource("SearchRow") };
+        ScrollViewer.SetHorizontalScrollBarVisibility(results,ScrollBarVisibility.Disabled);
+        VirtualizingPanel.SetVirtualizationMode(results,VirtualizationMode.Recycling);
+        var empty=Label("没有匹配的任务",13,Muted);
+        frame.Children.Add(new Grid { Children={results,empty} });
+        results.AddHandler(System.Windows.Controls.Button.ClickEvent,new RoutedEventHandler((_,e)=>
+        {
+            if(e.OriginalSource is not Button { DataContext: Todo task }) return;
+            window.Close();
+            Navigate(task.Date);
+            cells.TryGetValue(task.Date,out var cell);
+            Edit(task.Date,cell,task.Id);
+        }));
+        var ordered=agenda.Tasks.OrderBy(t=>t.Date).ToArray();
+        void ShowResults()
+        {
+            string query=input.Text.Trim();
+            results.ItemsSource=query.Length==0 ? ordered :
+                ordered.Where(t=>t.Title.IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0).ToArray();
+            empty.Visibility=results.HasItems ? Visibility.Collapsed : Visibility.Visible;
+        }
+        input.TextChanged+=(_,_)=>ShowResults();
+        window.Loaded+=(_,_)=>input.Focus();
+        window.PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Escape)window.Close();};
+        ShowResults();
+        window.ShowDialog();
+    }
+
+    private void ChangeFolder(Window owner)
+    {
+        if (!SaveNote()) return;
+        using var picker=new System.Windows.Forms.FolderBrowserDialog { Description="选择空的数据目录，原目录保留为备份" };
+        if (picker.ShowDialog()!=System.Windows.Forms.DialogResult.OK) return;
+        try {Storage.Relocate(picker.SelectedPath,agenda,prefs);}
+        catch(Exception e) {MessageBox.Show(owner,e.Message,"迁移未完成");}
+    }
+
+    private void Export()
+    {
+        if (!SaveNote()) return;
+        var dialog=new SaveFileDialog { Filter="MyCalender 存档|*.json",FileName=$"MyCalender-{DateTime.Today:yyyyMMdd}" };
+        if(dialog.ShowDialog(this)!=true) return;
+        try
+        {
+            if (Path.GetDirectoryName(dialog.FileName)!.Equals(Storage.Folder,StringComparison.OrdinalIgnoreCase))
+                throw new IOException("请选择数据目录以外的位置存放备份。");
+            Storage.Save(dialog.FileName,agenda,backup:false);
+        }
+        catch(Exception e) {MessageBox.Show(this,e.Message,"导出失败");}
+    }
+
+    private void Import()
+    {
+        if (!SaveNote()) return;
+        var dialog=new OpenFileDialog { Filter="MyCalender 存档|*.json" };
+        if(dialog.ShowDialog(this)!=true)return;
+        try
+        {
+            var incoming=Storage.Parse<Agenda>(dialog.FileName);
+            if(MessageBox.Show(this,$"用存档中的 {incoming.Tasks.Count} 条任务、{incoming.Notes.Count} 张便签和日期底色替换当前内容？可用 Ctrl+Z 撤销。",
+                "导入存档",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes)
+                Commit(incoming);
+        }
+        catch(Exception e) { MessageBox.Show(this,e.Message,"无法读取备份"); }
+    }
+
+    private void Print()
+    {
+        var dialog=new PrintDialog();
+        if(dialog.ShowDialog()!=true)return;
+        var paper=new Grid { Width=dialog.PrintableAreaWidth,Height=dialog.PrintableAreaHeight,Background=Brushes.White };
+        var view=new System.Windows.Shapes.Rectangle { Fill=new VisualBrush(Surface){Stretch=Stretch.Uniform} };
+        paper.Children.Add(view);
+        paper.Measure(new Size(paper.Width,paper.Height));
+        paper.Arrange(new Rect(0,0,paper.Width,paper.Height));
+        try {dialog.PrintVisual(paper,"MyCalender");}
+        catch(Exception e) { MessageBox.Show(this,e.Message,"打印失败"); }
+    }
+}

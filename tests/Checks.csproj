@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <ApplicationManifest>../src/app.manifest</ApplicationManifest>
+    <StartupObject>MyCalender.Checks</StartupObject>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../src/**/*.cs" Exclude="../src/bin/**;../src/obj/**"/>
+    <ApplicationDefinition Include="../src/App.xaml" Link="App.xaml" />
+    <Page Include="../src/Views/MainWindow.xaml" Link="Views/MainWindow.xaml"/>
+    <None Include="../src/Assets/Holidays/*" Link="Holidays/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
+  </ItemGroup>
+</Project>

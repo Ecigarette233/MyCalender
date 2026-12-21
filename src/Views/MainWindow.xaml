@@ -1,0 +1,39 @@
+<Window x:Class="MyCalender.MainWindow" Title="MyCalender · 桌面日历"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ WindowStyle="None" AllowsTransparency="True" Background="#01000000"
+ ShowInTaskbar="False" ResizeMode="CanResize" MinWidth="460" MinHeight="360"
+ FontFamily="Microsoft YaHei UI" Foreground="White" FontSize="14"
+ UseLayoutRounding="True" SnapsToDevicePixels="True" TextOptions.TextFormattingMode="Display" PreviewKeyDown="Keys">
+ <Grid x:Name="Surface">
+   <Grid.RowDefinitions>
+     <RowDefinition Height="43"/>
+     <RowDefinition/>
+   </Grid.RowDefinitions>
+   <Grid x:Name="Bar" MouseLeftButtonDown="DragHeader" Margin="0,0,0,4"
+         MouseEnter="Reveal" MouseLeave="Conceal">
+     <StackPanel x:Name="LeftTools" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0" HorizontalAlignment="Left">
+       <Button x:Name="MonthMode" Content="月" ToolTip="月视图" Click="ToMonth" Padding="9,4"/>
+       <Border Width="1" Height="12" Background="{Binding Foreground, ElementName=Heading}" Opacity=".32"/>
+       <Button x:Name="WeekMode" Content="周" ToolTip="周视图" Click="ToWeek" Padding="9,4"/>
+     </StackPanel>
+     <Button x:Name="Heading" HorizontalAlignment="Center" VerticalAlignment="Center"
+             FontSize="14" Click="PickDate" ToolTip="选择日期 · Home 回到今天" Padding="10,4"/>
+     <StackPanel x:Name="RightTools" HorizontalAlignment="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0">
+       <Button Click="NotesClick" FontFamily="Segoe MDL2 Assets" Content="&#xE70B;" ToolTip="便签" Padding="8,7"/>
+       <Button Click="PrevClick" FontFamily="Segoe MDL2 Assets" Content="&#xE72B;" ToolTip="上一页  Page Up" Padding="9,7"/>
+       <Button Click="NextClick" FontFamily="Segoe MDL2 Assets" Content="&#xE72A;" ToolTip="下一页  Page Down" Padding="9,7"/>
+       <Button x:Name="MenuButton" FontFamily="Segoe MDL2 Assets" Content="&#xE700;" Click="ShowMenu" ToolTip="菜单与设置" Padding="9,7"/>
+     </StackPanel>
+   </Grid>
+   <Grid x:Name="Days" Grid.Row="1" ClipToBounds="True"/>
+   <Grid x:Name="Adjust" Grid.RowSpan="2" Visibility="Collapsed" Background="#01000000" MouseLeftButtonDown="DragHeader">
+     <Rectangle Stroke="#FFFFB0" StrokeThickness="3" StrokeDashArray="2,2" Margin="2"/>
+     <StackPanel Orientation="Horizontal" VerticalAlignment="Top" HorizontalAlignment="Right" Margin="8" Background="#24373F">
+       <Button Content="✓" Click="AcceptBounds" ToolTip="保存位置和大小" FontSize="17"/>
+       <Button Content="×" Click="CancelBounds" ToolTip="恢复原位置和大小" FontSize="17"/>
+     </StackPanel>
+   </Grid>
+ </Grid>
+</Window>
+

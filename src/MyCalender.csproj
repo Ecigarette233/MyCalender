@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <Version>1.0.0</Version>
+    <Product>MyCalender</Product>
+    <Description>Lightweight desktop calendar and task list for Windows.</Description>
+    <ApplicationIcon>Assets\MyCalender.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <PublishDir>..\bin\Calendar\</PublishDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Update="Assets\Holidays\*" TargetPath="Holidays\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="$(PkgSystem_Text_Json)\THIRD-PARTY-NOTICES.TXT" Link="THIRD-PARTY-NOTICES.TXT" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
+

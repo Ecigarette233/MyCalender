@@ -1,0 +1,164 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Globalization;
+using System.Text.Json.Serialization;
+
+namespace MyCalender;
+
+internal sealed record Settings
+{
+    public double? Left { get; set; }
+    public double? Top { get; set; }
+    public double? Width { get; set; }
+    public double? Height { get; set; }
+    public bool Locked { get; set; }
+    public int View { get; set; } = 1;
+    public int Rows { get; set; } = 5;
+    public int Past { get; set; } = 1;
+    public int Columns { get; set; } = 7;
+    public bool WeekNumbers { get; set; } = true;
+    public bool MonthGap { get; set; } = true;
+    public bool Shadow { get; set; }
+    public bool Blur { get; set; }
+    public bool WeekdaysOnly { get; set; }
+    public bool Holidays { get; set; } = true;
+    public bool Online { get; set; } = true;
+    public bool AutoHide { get; set; }
+    public bool Sunday { get; set; }
+    public DateTime? Semester { get; set; }
+    public int Bullet { get; set; } = 1;
+    public int Gap { get; set; } = 1;
+    public int Spacing { get; set; } = 1;
+    public bool EditorCheck { get; set; } = true;
+    public bool CellCheck { get; set; }
+    public bool OneLine { get; set; }
+    public bool ShowDone { get; set; } = true;
+    public bool DoneMark { get; set; } = true;
+    public bool Strike { get; set; } = true;
+    public bool Fade { get; set; } = true;
+    public bool Sink { get; set; }
+    public string Font { get; set; } = "Microsoft YaHei UI";
+    public int Size { get; set; } = 13;
+    public int DaySize { get; set; } = 14;
+    public int Shade { get; set; } = 39;
+    public string Background { get; set; } = "#16212C";
+    public string Text { get; set; } = "#FFFFFF";
+    public string Highlight { get; set; } = "#B2F5DB";
+    public bool Notes { get; set; }
+    public int NoteSize { get; set; } = 13;
+    public int NoteShade { get; set; } = 84;
+    public string NoteColor { get; set; } = "#273E48";
+    public double? NoteLeft { get; set; }
+    public double? NoteTop { get; set; }
+    public bool Reminders { get; set; } = true;
+    public bool Rollover { get; set; }
+}
+
+internal enum Repeat { None, Daily, Weekly, Monthly, Yearly, Weekdays, Workdays, Study }
+
+internal sealed record Todo(DateTime Date, string Title, int Color = 0, bool Done = false)
+{
+    public Guid Id { get; init; } = Guid.NewGuid();
+    public Repeat Repeat { get; init; }
+    public int Interval { get; init; } = 1;
+    public DateTime? Until { get; init; }
+    public TimeSpan? Time { get; init; }
+    public int Lead { get; init; } = -1;
+    public DateTime[] Completed { get; init; } = [];
+    public DateTime[] Skipped { get; init; } = [];
+    public bool Countdown { get; init; }
+    public bool Bold { get; init; }
+    public string? Ink { get; init; }
+    public bool Finished(DateTime date) => Repeat == Repeat.None ? Done : Completed.Contains(date);
+
+    public bool Occurs(DateTime day, HolidayCalendar holidays)
+    {
+        if (day < Date || day > Until || Skipped.Contains(day)) return false;
+        int days = (day - Date).Days;
+        int months = (day.Year - Date.Year) * 12 + day.Month - Date.Month;
+        return Repeat switch
+        {
+            Repeat.Daily => days % Interval == 0,
+            Repeat.Weekly => days % (Interval * 7) == 0,
+            Repeat.Monthly => months % Interval == 0 && Date.AddMonths(months) == day,
+            Repeat.Yearly => (day.Year - Date.Year) % Interval == 0 && Date.AddYears(day.Year - Date.Year) == day,
+            Repeat.Weekdays => day.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday),
+            Repeat.Workdays => holidays.IsWorkday(day),
+            Repeat.Study => days is 0 or 1 or 2 or 4 or 7 or 15 or 30,
+            _ => days == 0
+        };
+    }
+
+    public Todo Toggle(DateTime day) => Repeat == Repeat.None ? this with { Done = !Done } :
+        this with { Completed = Finished(day) ? Completed.Where(d => d != day).ToArray() : [.. Completed, day] };
+
+    public Todo Single(DateTime from, DateTime to) => new(to, Title, Color, Finished(from))
+        { Time = Time, Lead = Lead, Countdown = Countdown, Bold = Bold, Ink = Ink };
+}
+
+internal sealed record StickyNote
+{
+    public Guid Id { get; init; } = Guid.NewGuid();
+    public string Text { get; init; } = "";
+    public bool Hidden { get; init; }
+    public double? Left { get; init; }
+    public double? Top { get; init; }
+}
+
+internal sealed record Agenda
+{
+    public int Version { get; init; } = 3;
+    public required List<Todo> Tasks { get; init; }
+    public List<StickyNote> Notes { get; init; } = [];
+    [JsonPropertyName("Note"), JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public string? LegacyNote { get; init; }
+    public Dictionary<DateTime,string> Tints { get; init; } = [];
+}
+
+internal static class Dates
+{
+    public static DateTime Today => DateTime.Today;
+    public static DateTime WeekStart(DateTime date, bool sunday) =>
+        date.AddDays(-(((int)date.DayOfWeek + (sunday ? 0 : 6)) % 7));
+
+    public static DateTime[,] Layout(DateTime focus, Settings s)
+    {
+        bool sunday = s.Sunday && !s.WeekdaysOnly;
+        int columns = s.WeekdaysOnly ? 5 : 7;
+        var first = new DateTime(focus.Year, focus.Month, 1);
+        var start = WeekStart(focus, sunday);
+        int rows = 1;
+        switch (s.View)
+        {
+            case 0:
+                rows = s.Rows;
+                start = start.AddDays(-7 * Math.Min(s.Past, rows - 1));
+                break;
+            case 1:
+                start = WeekStart(first, sunday);
+                rows = ((first.AddMonths(1) - start).Days + 6) / 7;
+                break;
+            case 3:
+                columns = s.Columns;
+                start = focus;
+                break;
+        }
+        var dates = new DateTime[rows,columns];
+        for (int r=0; r<rows; r++)
+            for (int c=0; c<columns; c++) dates[r,c] = start.AddDays(7*r+c);
+        return dates;
+    }
+
+    public static string WeekNumber(DateTime start, Settings s)
+    {
+        if (s.Semester is DateTime term)
+        {
+            int delta = (start - WeekStart(term, s.Sunday && !s.WeekdaysOnly)).Days;
+            if (delta >= 0) return (delta / 7 + 1).ToString();
+        }
+        var thursday = WeekStart(start.AddDays(3), false).AddDays(3);
+        return ((thursday.DayOfYear - 1) / 7 + 1).ToString();
+    }
+}
+

@@ -1,0 +1,306 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Collections.Generic;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+namespace MyCalender;
+
+internal static class Checks
+{
+    private sealed class TestApp : App
+    {
+        // Load the real resources without starting a second window or taking the app mutex.
+        protected override void OnStartup(StartupEventArgs e) { }
+    }
+
+    [STAThread]
+    static int Main(string[] args)
+    {
+        try
+        {
+            var root=Path.Combine(AppContext.BaseDirectory,"checks",Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            if (args.Length==0) Run(root);
+            else InstallerCheck.Run(root,args.Single());
+            return 0;
+        }
+        catch (Exception error)
+        {
+            var cause=error.GetBaseException();
+            Console.Error.WriteLine(cause.GetType().Name);
+            Console.Error.WriteLine(cause.Message);
+            Console.Error.WriteLine(cause.StackTrace);
+            return 1;
+        }
+    }
+
+    static void Run(string root)
+    {
+        var app=new TestApp();
+        app.InitializeComponent();
+        File.WriteAllText(Path.Combine(AppContext.BaseDirectory,"data.path"),root);
+        if (Storage.Folder!=root) throw new InvalidOperationException("Test directory was not isolated");
+        var data=Storage.Load(Storage.Items,new Agenda {Tasks=[]});
+        var window=new MainWindow(new Settings {Online=false},data);
+        window.Show();
+        window.Verify();
+        window.Close();
+    }
+}
+
+public partial class MainWindow
+{
+    private static void Check(bool ok,string test)
+    {
+        if (!ok) throw new Exception(test);
+        Console.WriteLine(test+" OK");
+    }
+
+    private static IEnumerable<T> Controls<T>(DependencyObject element) where T:DependencyObject
+    {
+        if(element is T target) yield return target;
+        for(int i=0;i<VisualTreeHelper.GetChildrenCount(element);i++)
+            foreach(var item in Controls<T>(VisualTreeHelper.GetChild(element,i))) yield return item;
+    }
+
+    private static void Click(Window dialog,string label)
+    {
+        dialog.UpdateLayout();
+        var button=Controls<Button>(dialog).First(b=>b.Content?.ToString()==label ||
+            System.Windows.Automation.AutomationProperties.GetName(b)==label);
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
+
+    private static void Snapshot(FrameworkElement window,string name)
+    {
+        window.UpdateLayout();
+        var dpi = VisualTreeHelper.GetDpi(window);
+        var bmp=new RenderTargetBitmap((int)Math.Round(window.ActualWidth*dpi.DpiScaleX),
+            (int)Math.Round(window.ActualHeight*dpi.DpiScaleY),dpi.PixelsPerInchX,dpi.PixelsPerInchY,PixelFormats.Pbgra32);
+        var background=new DrawingVisual();
+        using(var context=background.RenderOpen())
+            context.DrawRectangle(new LinearGradientBrush(Color.FromRgb(149,176,190), Color.FromRgb(48,85,113),45),
+                null,new Rect(0,0,window.ActualWidth,window.ActualHeight));
+        bmp.Render(background);
+        bmp.Render(window);
+        var png=new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(bmp));
+        using var file=File.Create(Path.Combine(AppContext.BaseDirectory,name+".png"));
+        png.Save(file);
+    }
+
+    private void CheckGrid()
+    {
+        UpdateLayout();
+        var slots = Days.Children.OfType<Border>().ToDictionary(b => (Grid.GetColumn(b),Grid.GetRow(b)));
+        var scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        foreach (var pair in slots)
+        {
+            var (col,row)=pair.Key;
+            var slot=pair.Value;
+            var origin=slot.TranslatePoint(new Point(),Days);
+            if (row>1 && slots.TryGetValue((col,row-1),out var above) &&
+                Math.Abs((origin.Y-above.TranslatePoint(new Point(),Days).Y-above.ActualHeight)*scale-prefs.Gap)>.01)
+                throw new Exception("Uneven row gap");
+            if (slots.TryGetValue((col-1,row),out var left) &&
+                Math.Abs((origin.X-left.TranslatePoint(new Point(),Days).X-left.ActualWidth)*scale-prefs.Gap)>.01)
+                throw new Exception("Uneven column gap");
+        }
+        foreach (var cell in cells.Values)
+        {
+            var heading = slots[(Grid.GetColumn(cell),0)];
+            var week = slots[(0,Grid.GetRow(cell))];
+            var corner = cell.TranslatePoint(new Point(),Days);
+            if (corner.X != heading.TranslatePoint(new Point(),Days).X || cell.ActualWidth != heading.ActualWidth ||
+                corner.Y != week.TranslatePoint(new Point(),Days).Y || cell.ActualHeight != week.ActualHeight)
+                throw new Exception("Header and day bounds differ");
+            if (cell.BorderBrush == null && cell.BorderThickness != new Thickness(0))
+                throw new Exception("Invisible border shrinks the date background");
+        }
+        Console.WriteLine($"Grid aligned at {ActualWidth} x {ActualHeight}, scale {VisualTreeHelper.GetDpi(this).DpiScaleX:P0}");
+    }
+
+    internal void Verify()
+    {
+        Check(tray.Text=="MyCalender","tray tooltip");
+        Width = 1092;
+        Height = 743.3333333333334;
+        Navigate(today);
+        CheckGrid();
+        Snapshot(this,"aligned");
+        Width=MinWidth;
+        Navigate(new DateTime(2026,12,18));
+        CheckGrid();
+        Check(Heading.TranslatePoint(new Point(Heading.ActualWidth,0),Bar).X <=
+            RightTools.TranslatePoint(new Point(),Bar).X,"compact header");
+        Click(this,new DateTime(2027,1,1).ToString("MMMM",language));
+        Check(focus==new DateTime(2027,1,1),"year boundary link");
+        var day=new DateTime(2027,1,1);
+        Width=1120; Height=680;
+        Navigate(day);
+        UpdateLayout();
+        Check(Enumerable.Range(0,3).All(i=>holidays.Get(day.AddDays(i))?.IsOffDay==true),"January holiday");
+        Check(!holidays.IsWorkday(day) && holidays.IsWorkday(new DateTime(2026,1,4)),"adjusted workday");
+        Check(Controls<TextBlock>(cells[day]).Any(t=>t.Text=="休"),"holiday label");
+        double width=cells[day].ActualWidth;
+        AdjustBounds();
+        Width=800;Height=500;UpdateLayout();
+        CheckGrid();
+        Check(cells[day].ActualWidth<width,"resizing");
+        CancelBounds(this,new RoutedEventArgs());
+        Check(Math.Abs(Width-1120)<2,"revert");
+        var editCheck=Dispatcher.InvokeAsync(()=>
+        {
+            var editor=OwnedWindows.Cast<Window>().Single(w=>w.IsVisible);
+            var input=Controls<TextBox>(editor).First();
+            input.Focus();
+            input.Text="整理笔记";
+            Click(editor,"B");
+            Click(editor,"完成");
+            Click(editor,"＋");
+            editor.UpdateLayout();
+            Controls<TextBox>(editor).Last().Text="选课";
+            Snapshot(editor,"editor");
+            Click(editor,"✓");
+        },DispatcherPriority.ApplicationIdle);
+        var initial=cells.ToDictionary(p=>p.Key,p=>p.Value.Child);
+        Edit(day,cells[day]);
+        Check(editCheck.Task.IsCompleted,"editor action ran");
+        editCheck.Task.GetAwaiter().GetResult();
+        Check(agenda.Tasks.Count==2 && agenda.Tasks[0].Bold && agenda.Tasks[0].Done,"editor");
+        Check(cells.Count(p=>p.Value.Child!=initial[p.Key])==1,"single day refresh");
+        Check(Storage.Parse<Agenda>(Storage.Items).Tasks[0].Bold,"persistence");
+        var sample = Path.Combine(Storage.Folder,"previous.json");
+        File.WriteAllText(sample, """
+            {"Version":2,"Tasks":[{"Date":"2026-12-10","Title":"test","Time":"12:30:00",
+             "Repeat":2,"Completed":["2026-12-17"],"Skipped":["2026-12-24"]}],
+             "Tints":{"2026-12-10":"#FF3344"}}
+            """);
+        var previous=Storage.Parse<Agenda>(sample);
+        var original=previous.Tasks.Single();
+        Check(original.Time == new TimeSpan(12,30,0) && original.Finished(original.Date.AddDays(7))
+            && !original.Occurs(original.Date.AddDays(14),holidays) && previous.Tints[original.Date]=="#FF3344",
+            "legacy version 2 data");
+        Storage.Save(sample,previous,backup:false);
+        var exported=File.ReadAllText(sample);
+        Check(!File.Exists(sample+".bak"),"atomic export without extra backup");
+        Check(exported.Contains("\"Date\": \"2026-12-10\"") && exported.Contains("\"Time\": \"12:30:00\"")
+            && Storage.Parse<Agenda>(sample).Tints[original.Date]=="#FF3344", "date and time round trip");
+        initial=cells.ToDictionary(p=>p.Key,p=>p.Value.Child);
+        Move(agenda.Tasks[1],day,day.AddDays(1),null);
+        Check(cells.Count(p=>p.Value.Child!=initial[p.Key])==2,"move refreshes only source and destination");
+        Check(OnDay(day.AddDays(1)).Count()==1,"move");
+        Undo();
+        Check(OnDay(day).Count()==2,"undo");
+        Redo();
+        Click(this,"周");
+        CheckGrid();
+        Check(cells.Count==7 && cells.ContainsKey(day),"week");
+        Click(this,"月");
+        Check(cells.Count==31 && cells.ContainsKey(day),"month");
+        var weekly=new Todo(day,"课"){Repeat=Repeat.Weekly};
+        var seriesIndex=new TaskIndex([weekly],holidays);
+        var changed=new TaskIndex([weekly.Toggle(day)],holidays).ChangedDays(seriesIndex,cells.Keys);
+        Check(changed.ToHashSet().SetEquals(cells.Keys.Where(d=>weekly.Occurs(d,holidays))),"series refresh");
+        Check(weekly.Occurs(day.AddDays(7),holidays) && !weekly.Toggle(day).Finished(day.AddDays(7)),"recurrence");
+        Check(Dates.Layout(new DateTime(2026,3,1),prefs).GetLength(0)==6,"six weeks");
+        Snapshot(this,"calendar");
+        var menu=MainMenu(MenuButton,new RoutedEventArgs());
+        menu.IsOpen=true;
+        Snapshot(menu,"menu");
+        Check(menu.ActualWidth>=190 && menu.ActualHeight>200,"menu layout");
+        menu.IsOpen=false;
+        var settingsCheck=Dispatcher.InvokeAsync(()=>
+        {
+            var settings=OwnedWindows.Cast<Window>().Single(w=>w.IsVisible);
+            Click(settings,"浮动月份");
+            Check(prefs.View==0 && cells.Count==prefs.Rows*7,"floating month preview");
+            Click(settings,"浮动单行");
+            Check(prefs.View==3 && cells.Count==prefs.Columns,"floating row preview");
+            Click(settings,"固定单行");
+            Check(prefs.View==2 && cells.Count==7,"fixed week preview");
+            Click(settings,"完整月份");
+            Check(prefs.View==1 && cells.Count==31,"month preview");
+            Click(settings,"单元格");
+            Click(settings,"圆点");
+            Check(Prefix(1).StartsWith("•"),"bullet preview");
+            Click(settings,"数字编号");
+            Snapshot(settings,"cell-options");
+            foreach(var name in new[]{"单元格","字体和颜色","便签","高级","关于","日历"}) Click(settings,name);
+            Snapshot(settings,"settings");
+            settings.Close();
+        },DispatcherPriority.ApplicationIdle);
+        Preferences();
+        Check(settingsCheck.Task.IsCompleted,"settings actions ran");
+        settingsCheck.Task.GetAwaiter().GetResult();
+        Check(agenda.Tasks.Count==2,"settings");
+        var searchCheck=Dispatcher.InvokeAsync(()=>
+        {
+            var dialog=OwnedWindows.Cast<Window>().Single(w=>w.IsVisible);
+            try
+            {
+                var results=Controls<ListBox>(dialog).Single();
+                Check(results.Items.Count==2,"search initial results");
+                var input=Controls<TextBox>(dialog).Single();
+                input.Text="  笔记 ";
+                dialog.UpdateLayout();
+                Check(results.Items.Count==1 && Controls<TextBlock>(results).Any(t=>t.Text=="整理笔记"),"filtered result binding");
+                input.Text="no matches";
+                Check(results.Items.Count==0,"empty search");
+            }
+            finally { dialog.Close(); }
+        },DispatcherPriority.ApplicationIdle);
+        Search(this,new RoutedEventArgs());
+        searchCheck.Task.GetAwaiter().GetResult();
+        initial=cells.ToDictionary(p=>p.Key,p=>p.Value.Child);
+        File.WriteAllText(sample,"""{"Version":2,"Tasks":[],"Note":"旧便签"}""");
+        Check(Storage.Parse<Agenda>(sample).Notes.Single().Text=="旧便签","legacy note");
+        NewNote();
+        var first=agenda.Notes.Single().Id;
+        noteViews[first].Body.Text="整理资料";
+        NewNote();
+        var second=agenda.Notes.Last().Id;
+        noteViews[second].Body.Text="第二张";
+        Check(SaveNote() && cells.All(p=>p.Value.Child==initial[p.Key]) &&
+            Storage.Parse<Agenda>(Storage.Items).Notes[1].Text=="第二张","notes without grid refresh");
+        Snapshot(noteViews[first].Sheet,"note");
+        ChangeNote(second,true);
+        Check(noteViews.Count==1 && agenda.Notes.Last().Hidden,"hide note");
+        var manageCheck=Dispatcher.InvokeAsync(()=>
+        {
+            var manager=OwnedWindows.Cast<Window>().Single(w=>w.Title=="便签管理");
+            Snapshot(manager,"notes");
+            Click(manager,"显示");
+        },DispatcherPriority.ApplicationIdle);
+        ManageNotes();
+        manageCheck.Task.GetAwaiter().GetResult();
+        Check(noteViews.Count==2 && noteViews[second].Body.Text=="第二张","reopen note");
+        ChangeNote(first,true,true);
+        Check(agenda.Notes.Single().Id==second,"delete note");
+        Undo();
+        Check(agenda.Notes.Count==2 && noteViews[first].Body.Text=="整理资料","note undo");
+        var archive=agenda with {Tints=new Dictionary<DateTime,string>{{day,"#445566"}}};
+        Storage.Save(sample,archive,backup:false);
+        var restored=Storage.Parse<Agenda>(sample);
+        Check(restored.Notes.SequenceEqual(archive.Notes) && restored.Tasks.Count==2 && restored.Tints[day]=="#445566","portable archive");
+        var bad=Path.Combine(Storage.Folder,"bad.json");
+        Storage.Save(bad,new Settings { Gap=-1 });
+        try { Storage.Parse<Settings>(bad); throw new Exception("Invalid settings accepted"); }
+        catch (System.Text.Json.JsonException) { Console.WriteLine("Settings validation OK"); }
+        var oldFolder=Storage.Folder;
+        var busy=Path.Combine(oldFolder,"busy");
+        Directory.CreateDirectory(busy);
+        File.WriteAllText(Path.Combine(busy,"existing.txt"),"existing");
+        try { Storage.Relocate(busy,agenda,prefs); throw new Exception("Nonempty directory accepted"); }
+        catch (IOException) { Check(Storage.Folder==oldFolder,"reject busy folder"); }
+        Storage.Relocate(Path.Combine(Storage.Folder,"new"),agenda,prefs);
+        Check(Storage.Parse<Agenda>(Storage.Items).Tasks.Count==2,"relocate");
+        File.WriteAllText(Storage.Items,"{");
+        Check(Storage.Load(Storage.Items,new Agenda { Tasks=[] }).Tasks.Count==2,"backup");
+    }
+}

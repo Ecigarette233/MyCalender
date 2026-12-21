@@ -1,0 +1,35 @@
+# Building and contributing
+
+Use Windows x64, the .NET 10 SDK, PowerShell and .NET Framework 4.8 or later. This is a WPF application. Build and test from the repository root in an interactive Windows session. The SDK compiles the code. End users only need the framework.
+
+## Local checks
+
+```powershell
+.\build.cmd
+dotnet run --project tests/Checks.csproj -c Release
+.\scripts\package.ps1
+.\tests\bin\Release\net48\Checks.exe dist/MyCalender-Setup-x64.exe
+```
+
+Run `Start.cmd` to open the development build. Close it before replacing its executable. The development build uses the repository's `data/` by default. The build wrapper uses `.tools/dotnet` when available and puts its caches in `.tools/cache`. An SDK on PATH works on a clean checkout.
+
+The desktop checks open temporary windows and use synthetic data under `tests/bin/Release/net48/checks`. The installer check calls the installer built by this checkout and writes to an isolated test directory. Only pass an installer you built and trust. The checks cover calendar layout, edit actions, notes, archive compatibility, recovery and installation. They do not exercise every monitor configuration, network failure or notification delivery path.
+
+Before submitting a change, run the checks, review the diff and explain the user-visible result. Include a regression check for behavioral fixes. For display changes inspect the generated PNGs at different window sizes. Never attach personal calendars, local paths or screenshots of real tasks. Keep Chinese interface text in the views and use English file names.
+
+## Publishing
+
+1. Update `Version` in `src/MyCalender.csproj`. Review the release on a clean checkout. Preserve the license files.
+2. Push the source tree to the intended GitHub repository. Exclude build outputs, local data and SDK caches. Check the Windows workflow result on the commit.
+3. When ready to publish, push a matching tag. Omit the final zero patch number, so `1.0.0` uses `v1.0` and `1.0.1` uses `v1.0.1`. A version-tag push runs the checks and creates a Release with the installer and SHA-256 file. The release job alone has repository write permission. A manual run only builds the artifact.
+4. Download the release and compare its SHA-256 to the checksum. Test with a copy of a previous calendar.
+
+### Download endpoints
+
+Replace OWNER and REPO with the published repository name. The endpoints require a published release. For the API, read `tag_name` and the matching asset's `browser_download_url`. Follow redirects for downloads.
+
+```text
+GET https://api.github.com/repos/OWNER/REPO/releases/latest
+GET https://github.com/OWNER/REPO/releases/latest/download/MyCalender-Setup-x64.exe
+GET https://github.com/OWNER/REPO/releases/latest/download/MyCalender-Setup-x64.exe.sha256
+```

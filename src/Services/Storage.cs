@@ -1,0 +1,151 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Globalization;
+
+namespace MyCalender;
+
+internal static class Storage
+{
+    private static readonly string Base = AppContext.BaseDirectory;
+    private static readonly string Root = !File.Exists(Path.Combine(Base,"data.path")) &&
+        File.Exists(Path.Combine(Base, "../../src/MyCalender.csproj"))
+        ? Path.GetFullPath(Path.Combine(Base, "../..")) : Base;
+    private static readonly string Location = Path.Combine(Root, "data.path");
+    // Resolve data.path on first use, after startup has selected the data directory.
+    static Storage() => Folder = ResolveFolder();
+    public static string Folder { get; private set; }
+
+    private static string ResolveFolder()
+    {
+        if (!File.Exists(Location)) return Path.Combine(Root,"data");
+        string directory = Path.GetFullPath(Path.Combine(Root,File.ReadAllText(Location).Trim()));
+        if (!Directory.Exists(directory))
+            throw new DirectoryNotFoundException($"找不到数据目录 {directory}，请检查磁盘连接或 data.path。");
+        return directory;
+    }
+    public static string Items => Path.Combine(Folder, "tasks.json");
+    public static string Options => Path.Combine(Folder, "settings.json");
+    public static string Recovery { get; private set; } = "";
+    // Keep calendar dates and tint keys compatible with version 2 archives.
+    private sealed class CalendarDateConverter : JsonConverter<DateTime>
+    {
+        private static string Format(DateTime date) => date.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
+
+        public override DateTime Read(ref Utf8JsonReader reader,Type type,JsonSerializerOptions options)
+        {
+            if (!DateTime.TryParseExact(reader.GetString(),"yyyy-MM-dd",CultureInfo.InvariantCulture,
+                DateTimeStyles.None,out var date)) throw new JsonException("日期格式无效。");
+            return date;
+        }
+
+        public override DateTime ReadAsPropertyName(ref Utf8JsonReader reader,Type type,JsonSerializerOptions options) =>
+            Read(ref reader,type,options);
+        public override void Write(Utf8JsonWriter writer,DateTime value,JsonSerializerOptions options) =>
+            writer.WriteStringValue(Format(value));
+        public override void WriteAsPropertyName(Utf8JsonWriter writer,DateTime value,JsonSerializerOptions options) =>
+            writer.WritePropertyName(Format(value));
+    }
+
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, Converters = { new CalendarDateConverter() } };
+    public static void Save<T>(string path, T value, bool backup = true)
+    {
+        string temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try
+        {
+            using (var file=new FileStream(temp,FileMode.CreateNew,FileAccess.Write))
+            {
+                JsonSerializer.Serialize(file,value,Json);
+                file.Flush(true);
+            }
+            if (File.Exists(path)) File.Replace(temp,path,backup ? path+".bak" : null);
+            else
+            {
+                if (backup && !File.Exists(path+".bak")) File.Copy(temp,path+".bak");
+                File.Move(temp,path);
+            }
+        }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
+    }
+
+    public static void ReplaceFile(string path)
+    {
+        if (File.Exists(path)) File.Replace(path+".tmp",path,null);
+        else File.Move(path+".tmp",path);
+    }
+
+    public static void Relocate(string folder, Agenda agenda, Settings settings)
+    {
+        folder = Path.GetFullPath(folder);
+        if (string.Equals(Folder,folder,StringComparison.OrdinalIgnoreCase)) return;
+        Directory.CreateDirectory(folder);
+        if (Directory.EnumerateFileSystemEntries(folder).Any())
+            throw new IOException("请选择空文件夹，以免覆盖其他数据。");
+        Save(Path.Combine(folder,"tasks.json"),agenda);
+        Save(Path.Combine(folder,"settings.json"),settings);
+        foreach (string path in Directory.EnumerateFiles(Folder,"holidays-????.json"))
+            File.Copy(path, Path.Combine(folder,Path.GetFileName(path)));
+        File.WriteAllText(Location+".tmp",folder);
+        ReplaceFile(Location);
+        Folder = folder;
+    }
+
+    public static T Load<T>(string path, T initial)
+    {
+        Directory.CreateDirectory(Folder);
+        if (!File.Exists(path) && !File.Exists(path + ".bak")) return initial;
+        try { return Parse<T>(path); }
+        catch (Exception error) when (error is JsonException or FileNotFoundException or FormatException)
+        {
+            var backup = Parse<T>(path + ".bak");
+            if (File.Exists(path)) File.Move(path, path + ".broken-" + Guid.NewGuid().ToString("N"));
+            File.Copy(path + ".bak", path);
+            Recovery += Path.GetFileName(path) + " 已从备份恢复。\n";
+            return backup;
+        }
+    }
+
+    public static T Parse<T>(string path)
+    {
+        using var file=File.OpenRead(path);
+        var result = JsonSerializer.Deserialize<T>(file,Json) ?? throw new JsonException(path);
+        if (result is Agenda a)
+        {
+            if (a.Version > 3) throw new InvalidDataException("请使用新版MyCalender打开此文件。");
+            if (a.Tasks == null || a.Notes == null || a.Tints == null ||
+                a.Notes.Any(n=>n==null || n.Text==null || n.Id==Guid.Empty ||
+                    Math.Abs(n.Left??0)>1000000 || Math.Abs(n.Top??0)>1000000) ||
+                a.Notes.Select(n=>n.Id).Distinct().Count()!=a.Notes.Count ||
+                a.Tasks.Any(t => t == null || t.Date == default || string.IsNullOrWhiteSpace(t.Title) ||
+                    t.Interval is < 1 or > 999 || t.Completed == null || t.Skipped == null ||
+                    !Enum.IsDefined(typeof(Repeat),t.Repeat) || t.Color is < 0 or > 7 ||
+                    t.Time < TimeSpan.Zero || t.Time >= TimeSpan.FromDays(1) || t.Lead is < -1 or > 1440) ||
+                a.Tasks.Select(t => t.Id).Distinct().Count() != a.Tasks.Count)
+                throw new JsonException("待办文件无效。");
+            foreach (var color in a.Tints.Values) ValidateColor(color);
+            foreach (var task in a.Tasks) if (task.Ink != null) ValidateColor(task.Ink);
+            if (a.LegacyNote is { Length: > 0 } text) a.Notes.Insert(0,new StickyNote { Text=text });
+            return (T)(object)(a with { Version=3,LegacyNote=null });
+        }
+        if (result is Settings s)
+        {
+            if (s.View is < 0 or > 3 || s.Rows is < 1 or > 8 || s.Columns is < 1 or > 14 ||
+                s.Size is < 8 or > 48 || s.DaySize is < 8 or > 48 || s.Shade is < 0 or > 100 ||
+                s.Past is < 0 or > 7 || s.Bullet is < 0 or > 2 || s.Gap is < 0 or > 10 ||
+                s.Spacing is < 0 or > 12 || s.NoteSize is < 8 or > 48 || s.NoteShade is < 0 or > 100 ||
+                string.IsNullOrWhiteSpace(s.Font))
+                throw new JsonException("设置文件无效。");
+            foreach (var color in new[]{s.Text,s.Background,s.Highlight,s.NoteColor}) ValidateColor(color);
+        }
+        return result;
+    }
+
+    private static void ValidateColor(string color)
+    {
+        if (color == null || color.Length != 7 || color[0] != '#' || !color.Skip(1).All(Uri.IsHexDigit))
+            throw new JsonException("颜色格式无效。");
+    }
+}
+

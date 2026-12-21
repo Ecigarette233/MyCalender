@@ -1,0 +1,242 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Effects;
+using static MyCalender.UI;
+
+namespace MyCalender;
+
+public partial class MainWindow
+{
+    private readonly Dictionary<DateTime,Border> cells = [];
+    private readonly Dictionary<int,SolidColorBrush> inks = [];
+    private readonly CultureInfo language = CultureInfo.GetCultureInfo("zh-CN");
+    private bool privateMode;
+    private SolidColorBrush glass = Paint("#16212C",.39);
+    private SolidColorBrush foreground = Brushes.White;
+    private IEnumerable<Todo> OnDay(DateTime day) => index.OnDay(day);
+
+    private void Render()
+    {
+        var layout = Dates.Layout(focus, prefs);
+        int rows = layout.GetLength(0), columns = layout.GetLength(1);
+        bool full = prefs.View == 1;
+        MonthMode.Opacity = prefs.View < 2 ? 1 : .6;
+        WeekMode.Opacity = prefs.View >= 2 ? 1 : .6;
+        bool showWeek = prefs.WeekNumbers && prefs.View != 3;
+        int offset = showWeek ? 1 : 0;
+        Heading.Content = full && (focus.Year != today.Year || focus.Month != today.Month)
+            ? focus.ToString("yyyy年M月",language) : (full ? today : focus).ToString("yyyy年M月d日  dddd",language);
+        glass = Paint(prefs.Background,Math.Max(.004,prefs.Shade/100.0));
+        foreground = Paint(prefs.Text);
+        inks.Clear();
+        for (int i=0;i<Palette.Length;i++) inks[i] = i == 0 ? foreground : Paint(Palette[i]);
+        Bar.Background = glass;
+        foreach (var button in ControlsInBar()) button.Foreground = foreground;
+        System.Windows.Documents.TextElement.SetFontFamily(Days,new FontFamily(prefs.Font));
+        Days.Effect = prefs.Shadow ? new DropShadowEffect { BlurRadius=10,ShadowDepth=2,Opacity=.35 } : null;
+        cells.Clear();
+        Days.Children.Clear();
+        Days.ColumnDefinitions.Clear();
+        Days.RowDefinitions.Clear();
+        hairline = 1 / VisualTreeHelper.GetDpi(this).DpiScaleX;
+        // A fractional header offset can round alternating grid gaps to zero and two pixels.
+        GridLength Snapped(double value) => new(Math.Round(value/hairline)*hairline);
+        Days.RowDefinitions.Add(new RowDefinition { Height = Snapped(25) });
+        if (showWeek) Days.ColumnDefinitions.Add(new ColumnDefinition { Width = Snapped(26) });
+        for (int c=0;c<columns;c++) Days.ColumnDefinitions.Add(new ColumnDefinition());
+        for (int c=0;c<columns;c++)
+        {
+            var name = layout[0,c].ToString(columns > 7 ? "ddd" : "dddd",language);
+            Add(Days, Caption(name,12,c+offset,0), c+offset);
+        }
+        for (int r=0;r<rows;r++)
+        {
+            Days.RowDefinitions.Add(new RowDefinition());
+            if (showWeek) Add(Days,Caption(Dates.WeekNumber(layout[r,0],prefs),12,0,r+1),0,r+1);
+            for (int c=0;c<columns;c++)
+            {
+                var date = layout[r,c];
+                if (full && prefs.MonthGap && date.Month != focus.Month)
+                {
+                    if (date.Day == 1 && date.Year <= 2199)
+                    {
+                        var next = UI.Button(date.ToString("MMMM",language),()=>Navigate(date),"下个月");
+                        next.Background = glass;
+                        next.Foreground = foreground;
+                        next.FontSize = 12;
+                        next.Padding = new Thickness(0,2,0,2);
+                        next.Margin = CellMargin(c+offset,r+1);
+                        next.VerticalAlignment = VerticalAlignment.Bottom;
+                        Add(Days,next,c+offset,r+1);
+                    }
+                    continue;
+                }
+                var cell = NewCell(date,c+offset,r+1);
+                cells.Add(date,cell);
+                Add(Days,cell,c+offset,r+1);
+                Fill(cell,date);
+            }
+        }
+        RefreshHolidays();
+    }
+
+    private void RefreshHolidays()
+    {
+        if (prefs.Online && (prefs.Holidays || index.UsesWorkdays))
+            foreach (int year in cells.Keys.Select(d=>d.Year).Distinct()) _ = holidays.Refresh(year);
+    }
+
+    private Brush CellBackground(DateTime date) =>
+        agenda.Tints.TryGetValue(date,out var tint) ? Paint(tint,.65) : glass;
+
+    private IEnumerable<Button> ControlsInBar() =>
+        LeftTools.Children.OfType<Button>().Concat(RightTools.Children.OfType<Button>()).Prepend(Heading);
+
+    private double hairline;
+    private Thickness CellMargin(int column, int row) =>
+        new(column == 0 ? 0 : prefs.Gap*hairline, row == 0 ? 0 : row == 1 ? 4 : prefs.Gap*hairline, 0, 0);
+
+    private Border Caption(string text, double size, int column, int row)
+    {
+        var title = Label(text,size,foreground);
+        title.HorizontalAlignment = HorizontalAlignment.Center;
+        return new Border { Background=glass, Child=title, Margin=CellMargin(column,row) };
+    }
+
+    private Border NewCell(DateTime date, int column, int row)
+    {
+        bool current = date == today;
+        var cell = new Border
+        {
+            Background = CellBackground(date),
+            Margin = CellMargin(column,row),
+            ClipToBounds = true, AllowDrop = true
+        };
+        cell.MouseLeftButtonDown += (_,e) =>
+        {
+            if (e.ClickCount != 2) return;
+            e.Handled = true;
+            Edit(date,cell);
+        };
+        cell.MouseRightButtonUp += (_,e) => { e.Handled = true; DayMenu(date,cell); };
+        // Keep the outline inside the cell without reserving a transparent border on normal days.
+        void Outline(Brush? color)
+        {
+            double edge = color == null ? 0 : hairline;
+            cell.BorderThickness = new Thickness(edge);
+            cell.Padding = new Thickness(4-edge,2-edge,4-edge,3-edge);
+            cell.BorderBrush = color;
+        }
+        var normal = current ? Paint(prefs.Highlight) : null;
+        Outline(normal);
+        cell.DragOver += (_,e) =>
+        {
+            if (dragged == null) return;
+            Outline(Accent);
+            e.Effects = DragDropEffects.Move;
+            e.Handled = true;
+        };
+        cell.DragLeave += (_,_) => Outline(normal);
+        cell.PreviewDrop += (_,_) => Outline(normal);
+        cell.Drop += (_,e) =>
+        {
+            if (dragged != null) Move(dragged,dragDate,date,null);
+            e.Handled = true;
+        };
+        return cell;
+    }
+
+    private void Fill(Border cell, DateTime day)
+    {
+        var body = new Grid();
+        body.RowDefinitions.Add(new RowDefinition { Height=GridLength.Auto });
+        body.RowDefinitions.Add(new RowDefinition());
+        cell.Child = body;
+        var top = new DockPanel { LastChildFill=false,Margin=new Thickness(0,0,0,2) };
+        var label = Label(day.Day == 1 && prefs.View != 1 ? day.ToString("M/d", CultureInfo.InvariantCulture)
+            : day.Day.ToString(),prefs.DaySize,foreground);
+        if (prefs.View == 1 && day.Month != focus.Month) label.Opacity = .55;
+        top.Children.Add(label);
+        if (prefs.Holidays && holidays.Get(day) is { } holiday)
+        {
+            var tag = new Border
+            {
+                Background=Paint(holiday.IsOffDay ? "#169857":"#C5623D"), Padding=new Thickness(3,0,3,1),
+                Margin=new Thickness(5,0,0,0), VerticalAlignment=VerticalAlignment.Center,
+                Child=Label(holiday.IsOffDay ? "休" : "班",11), ToolTip=holiday.Name+(holiday.IsOffDay ? "放假" : "调休上班")
+            };
+            var previous = holidays.Get(day.AddDays(-1));
+            if (holiday.IsOffDay && (previous?.IsOffDay != true || previous.Name != holiday.Name))
+            {
+                var name = Label(holiday.Name,Math.Min(13,prefs.DaySize),Brushes.Gold);
+                name.Margin = new Thickness(6,0,0,0);
+                name.MaxWidth=70;
+                top.Children.Add(name);
+            }
+            top.Children.Add(tag);
+        }
+        Add(body,top,0);
+        if (privateMode) return;
+        var tasks = OnDay(day).Where(t=>prefs.ShowDone || !t.Finished(day));
+        if (prefs.Sink) tasks = tasks.OrderBy(t=>t.Finished(day));
+        var list = new StackPanel();
+        foreach (var task in tasks) list.Children.Add(Row(task,day,list.Children.Count+1,cell));
+        if (list.Children.Count == 0) return;
+        Add(body,new ScrollViewer { Content=list, HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility=ScrollBarVisibility.Auto },0,1);
+    }
+
+    private string Prefix(int index) => prefs.Bullet switch { 1 => index+". ", 2 => "•  ", _ => "" };
+
+    private DockPanel Row(Todo task, DateTime day, int index, Border cell)
+    {
+        bool done = task.Finished(day);
+        var row = new DockPanel { Opacity=done && prefs.Fade ? .56 : 1,
+            Margin = new Thickness(0,0,0,prefs.Spacing), Background=Brushes.Transparent };
+        if (prefs.CellCheck)
+        {
+            var check = new CheckBox { IsChecked=done, VerticalAlignment=VerticalAlignment.Top, Margin=new Thickness(0,4,0,0) };
+            check.Click += (_,_) => Replace(task,task.Toggle(day));
+            row.Children.Add(check);
+        }
+        string time = task.Time is TimeSpan at ? at.ToString(@"hh\:mm") + " " : "";
+        var text = Label(Prefix(index)+(done && prefs.DoneMark ? "✓ " : "")+time+task.Title,
+            prefs.Size,task.Ink == null ? inks[task.Color] : Paint(task.Ink));
+        text.TextWrapping = prefs.OneLine ? TextWrapping.NoWrap : TextWrapping.Wrap;
+        text.FontWeight = task.Bold ? FontWeights.Bold : FontWeights.Normal;
+        if (done && prefs.Strike) text.TextDecorations = TextDecorations.Strikethrough;
+        text.ToolTip = task.Title;
+        row.Children.Add(text);
+        row.MouseRightButtonUp += (_,e) => { e.Handled = true; TaskMenu(task,day,cell); };
+        Point? origin = null;
+        row.MouseLeftButtonDown += (_,e) =>
+        {
+            if (e.ClickCount == 2) { e.Handled = true; Edit(day,cell,task.Id); }
+            else origin = e.GetPosition(row);
+        };
+        row.MouseLeave += (_,_) => origin = null;
+        row.MouseMove += (_,e) =>
+        {
+            if (origin == null || e.LeftButton != MouseButtonState.Pressed ||
+                (e.GetPosition(row)-origin.Value).Length < 5) return;
+            origin = null;
+            dragged = task;
+            dragDate = day;
+            try { DragDrop.DoDragDrop(row,new DataObject("MyCalender.Task",task.Id.ToString()),DragDropEffects.Move); }
+            finally { dragged = null; }
+        };
+        row.Drop += (_,e) =>
+        {
+            if (dragged == null) return;
+            e.Handled = true;
+            Move(dragged,dragDate,day,task);
+        };
+        return row;
+    }
+}

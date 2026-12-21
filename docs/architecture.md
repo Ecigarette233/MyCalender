@@ -1,0 +1,29 @@
+# Architecture
+
+MyCalender is a Windows desktop process with a WPF UI and a local JSON store. The app uses one UI dispatcher and a session mutex. All commands, view changes and file commits run on the UI thread. Only the holiday HTTP requests use asynchronous I/O. Keep large changes measurable because saving an agenda still serializes the full file.
+
+| Component | Responsibility |
+| --- | --- |
+| `src/App.xaml.cs` | Single instance, startup recovery and main window creation |
+| `src/Calendar/Models.cs` | Settings, date layout, recurrence, tasks, notes and the agenda |
+| `src/Calendar/TaskIndex.cs` | Group single tasks by day, evaluate recurrence on demand and compare visible days |
+| `src/Calendar/Actions.cs` and `CalendarView.cs` | Save changes, undo and redo, render cells, drag and drop |
+| `src/Views` | Main window, editor, schedule form, preferences, notes, menus and search |
+| `src/Services` | Local storage, public holiday retrieval, reminder timing and native window behavior |
+| `installer` and `scripts` | Folder validation, deployment and packaging |
+| `tests` | Repeatable desktop and installer checks |
+
+## Change flow
+
+The WPF window is a partial class split by interaction. The calendar rules, index and storage are separate types. The application intentionally keeps the UI small enough to navigate without a dependency injection framework. A partial file still shares mutable window state. Keep new business rules in independently testable classes.
+
+1. Create a replacement agenda using new collections for changed data. Never mutate a list shared with a previous snapshot.
+2. Save a temporary file in the same folder, flush it and replace the target. After a successful write, commit the new snapshot and update session history.
+3. Rebuild the task index only for task changes. Compare the tasks of visible dates and refill affected cells. Keep the rest of the grid intact. A change to a recurring task refreshes the affected series dates.
+4. Schedule the next reminder or midnight. Notes use a short save delay. Layout and appearance changes can rebuild the entire view.
+
+## File contract
+
+`data.path` selects the data directory. `settings.json` holds machine preferences. `tasks.json` and menu exports use the same schema. Version 3 stores `Tasks`, `Notes` and `Tints`. The reader converts the legacy `Note` field into one note. Dates use `yyyy-MM-dd`. Future versions are rejected. Preserve compatibility fixtures when changing the schema.
+
+The current format stores local calendar times without a timezone. Exported JSON is readable and unencrypted. The local backup is a single previous version, not an archive history. A manual import replaces the agenda after confirmation. Holiday updates never require a task upload.

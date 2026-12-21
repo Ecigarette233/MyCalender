@@ -1,0 +1,219 @@
+using System;
+using System.ComponentModel;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Threading;
+using Microsoft.Win32;
+using Forms = System.Windows.Forms;
+using Drawing = System.Drawing;
+
+namespace MyCalender;
+
+public partial class MainWindow : Window
+{
+    private Settings prefs;
+    private Agenda agenda;
+    private TaskIndex index;
+    private readonly HolidayCalendar holidays = new();
+    private DateTime focus = Dates.Today;
+    private DateTime today = Dates.Today;
+    private readonly DispatcherTimer saveDelay = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    private readonly DispatcherTimer clock = new();
+    private readonly Forms.NotifyIcon tray = new();
+    private readonly Forms.ContextMenuStrip trayMenu = new();
+    private bool dirty;
+    private bool closing;
+
+    internal MainWindow(Settings settings, Agenda items)
+    {
+        prefs = settings;
+        agenda = items;
+        noteDelay.Tick+=(_,_)=>SaveNote();
+        index = new TaskIndex(items.Tasks,holidays);
+        InitializeComponent();
+        var area = SystemParameters.WorkArea;
+        Width = UI.Clamp(prefs.Width ?? area.Width * .9, MinWidth, Math.Max(MinWidth,area.Width));
+        Height = UI.Clamp(prefs.Height ?? area.Height * .88, MinHeight, Math.Max(MinHeight,area.Height));
+        Left = prefs.Left ?? area.Left + (area.Width - Width)/2;
+        Top = prefs.Top ?? area.Top + (area.Height - Height)/2;
+        saveDelay.Tick += (_,_) => SaveSettings();
+        clock.Tick += (_,_) => Tick();
+        holidays.Changed += () => { if (!closing) { Render(); Schedule(); } };
+        Loaded += Ready;
+        DpiChanged += (_,_) => { if (IsLoaded) Render(); };
+        SizeChanged += (_,_) => RememberBounds();
+        LocationChanged += (_,_) => RememberBounds();
+    }
+
+    private void Ready(object sender, RoutedEventArgs args)
+    {
+        Loaded -= Ready;
+        var point = PointToScreen(new Point(0,0));
+        if (!Forms.Screen.AllScreens.Any(s => s.WorkingArea.IntersectsWith(
+            new Drawing.Rectangle((int)point.X,(int)point.Y,200,38))))
+        {
+            Left = SystemParameters.WorkArea.Left + 10;
+            Top = SystemParameters.WorkArea.Top + 10;
+        }
+        tray.Icon = Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location) ?? Drawing.SystemIcons.Application;
+        tray.Text = "MyCalender";
+        trayMenu.Items.Add("显示日历", null, (_,_) => Restore());
+        trayMenu.Items.Add("设置", null, (_,_) => { Restore(); Preferences(); });
+        trayMenu.Items.Add("退出", null, (_,_) => Close());
+        tray.ContextMenuStrip = trayMenu;
+        tray.MouseClick += (_,e) => { if (e.Button == Forms.MouseButtons.Left) Restore(); };
+        tray.Visible = true;
+        SystemEvents.TimeChanged += TimeChanged;
+        SystemEvents.PowerModeChanged += PowerChanged;
+        ApplySettings();
+        Tick();
+        SetWindowPos(new WindowInteropHelper(this).Handle, 1, 0,0,0,0,0x13);
+    }
+
+    private void Restore()
+    {
+        Show();
+        Activate();
+        Tick();
+    }
+
+    private void ApplySettings()
+    {
+        ResizeMode = prefs.Locked ? ResizeMode.NoResize : ResizeMode.CanResize;
+        ApplyBlur();
+        Render();
+        SetTools(!prefs.AutoHide || Bar.IsMouseOver);
+        UpdateNotes();
+        Schedule();
+    }
+
+    private void RememberBounds()
+    {
+        if (!IsLoaded || originalBounds.HasValue || WindowState != WindowState.Normal) return;
+        prefs.Left = Left;
+        prefs.Top = Top;
+        prefs.Width = ActualWidth;
+        prefs.Height = ActualHeight;
+        DelaySettings();
+    }
+
+    private void DelaySettings()
+    {
+        dirty = true;
+        saveDelay.Stop();
+        saveDelay.Start();
+    }
+
+    private bool SaveSettings()
+    {
+        saveDelay.Stop();
+        if (!dirty) return true;
+        try { Storage.Save(Storage.Options,prefs); dirty = false; return true; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            MessageBox.Show(this, e.Message, "设置保存失败");
+            return false;
+        }
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        if (!SaveNote()) e.Cancel = true;
+        if (!SaveSettings() && MessageBox.Show(this,"设置未保存，仍要退出吗？","MyCalender",
+                MessageBoxButton.YesNo) != MessageBoxResult.Yes) e.Cancel = true;
+        if (!e.Cancel) closing = true;
+        base.OnClosing(e);
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        clock.Stop();
+        noteDelay.Stop();
+        saveDelay.Stop();
+        SystemEvents.TimeChanged -= TimeChanged;
+        SystemEvents.PowerModeChanged -= PowerChanged;
+        var icon = tray.Icon;
+        tray.Dispose();
+        icon?.Dispose();
+        trayMenu.Dispose();
+        base.OnClosed(e);
+    }
+
+    private void TimeChanged(object? sender, EventArgs e) => Dispatcher.InvokeAsync(Tick);
+    private void PowerChanged(object sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == PowerModes.Resume) Dispatcher.InvokeAsync(Tick);
+    }
+
+    private void SetTools(bool show)
+    {
+        LeftTools.Visibility = RightTools.Visibility = show && !originalBounds.HasValue ? Visibility.Visible : Visibility.Hidden;
+    }
+    private void Reveal(object sender, MouseEventArgs e) => SetTools(true);
+    private void Conceal(object sender, MouseEventArgs e) => SetTools(!prefs.AutoHide);
+
+    private void DragHeader(object sender, MouseButtonEventArgs e)
+    {
+        if ((!prefs.Locked || originalBounds.HasValue) && e.LeftButton == MouseButtonState.Pressed) DragMove();
+    }
+
+    private void LockClick(object? sender, RoutedEventArgs? args)
+    {
+        prefs.Locked = !prefs.Locked;
+        ApplySettings();
+        DelaySettings();
+    }
+
+    private void GoToday(object? sender, RoutedEventArgs? e) => Navigate(Dates.Today);
+    private void ToMonth(object sender, RoutedEventArgs e) => SwitchView(1);
+    private void ToWeek(object sender, RoutedEventArgs e) => SwitchView(2);
+    private void SwitchView(int view)
+    {
+        prefs.View = view;
+        Render();
+        DelaySettings();
+    }
+    private void PrevClick(object sender, RoutedEventArgs e) => Step(-1);
+    private void NextClick(object sender, RoutedEventArgs e) => Step(1);
+    private void Step(int delta) => Navigate(prefs.View == 1 ? focus.AddMonths(delta) :
+        focus.AddDays(delta * (prefs.View == 3 ? 1 : 7)));
+
+    private void Navigate(DateTime date)
+    {
+        if (date.Year is < 1901 or > 2199) return;
+        focus = date;
+        Render();
+    }
+
+    private void Keys(object sender, KeyEventArgs e)
+    {
+        if (originalBounds.HasValue)
+        {
+            if (e.Key == Key.Escape) CancelBounds(sender,e);
+            if (e.Key == Key.Enter) AcceptBounds(sender,e);
+            e.Handled = true;
+            return;
+        }
+        if (Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            switch (e.Key)
+            {
+                case Key.F: Search(sender,e); break;
+                case Key.Z: Undo(); break;
+                case Key.Y: Redo(); break;
+                case Key.N: Edit(Dates.Today, null); break;
+                default: return;
+            }
+        }
+        else if (e.Key == Key.PageUp) Step(-1);
+        else if (e.Key == Key.PageDown) Step(1);
+        else if (e.Key == Key.Home) GoToday(sender,e);
+        else return;
+        e.Handled = true;
+    }
+}
+

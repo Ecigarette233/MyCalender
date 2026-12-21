@@ -1,0 +1,57 @@
+using System;
+using System.Linq;
+
+namespace MyCalender;
+
+public partial class MainWindow
+{
+    private DateTime lastCheck=DateTime.Now.AddMinutes(-1);
+
+    private void Tick()
+    {
+        if (closing) return;
+        var now=DateTime.Now;
+        if (today!=Dates.Today)
+        {
+            if (focus==today) focus=Dates.Today;
+            today=Dates.Today;
+            Render();
+            UpdateNotes();
+        }
+        if (prefs.Rollover && agenda.Tasks.Any(Overdue))
+            Commit(agenda with { Tasks=agenda.Tasks.Select(t=>Overdue(t) ? t with {Date=today} : t).ToList() });
+        bool Overdue(Todo t) => t.Date<today && !t.Done && t.Repeat==Repeat.None && !t.Countdown;
+        if (prefs.Reminders && !privateMode)
+        {
+            foreach (var (when,title) in Upcoming())
+                if (when>lastCheck && when<=now)
+                    tray.ShowBalloonTip(8000,"MyCalender",title,System.Windows.Forms.ToolTipIcon.Info);
+        }
+        lastCheck=now;
+        Schedule();
+    }
+
+    private System.Collections.Generic.IEnumerable<(DateTime When,string Title)> Upcoming()
+    {
+        for (int i=-1;i<=1;i++)
+        {
+            var date=today.AddDays(i);
+            foreach (var item in OnDay(date))
+                if (!item.Finished(date) && item.Lead>=0 && item.Time is TimeSpan time)
+                    yield return (date.Add(time).AddMinutes(-item.Lead),item.Title);
+        }
+    }
+
+    private void Schedule()
+    {
+        clock.Stop();
+        if (closing) return;
+        var now=DateTime.Now;
+        var next=now.Date.AddDays(1);
+        if (prefs.Reminders)
+            foreach (var (when,_) in Upcoming())
+                if (when>now && when<next) next=when;
+        clock.Interval=next-now+TimeSpan.FromMilliseconds(150);
+        clock.Start();
+    }
+}
