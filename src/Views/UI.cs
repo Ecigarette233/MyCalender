@@ -36,11 +36,12 @@ internal static class UI
         return button;
     }
 
-    public static void MenuItem(ItemsControl menu, string text, Action action, bool enabled = true, string shortcut = "")
+    public static MenuItem MenuItem(ItemsControl menu, string text, Action action, bool enabled = true, string shortcut = "")
     {
         var item = new MenuItem { Header = text, IsEnabled = enabled, InputGestureText = shortcut };
         item.Click += (_, _) => action();
         menu.Items.Add(item);
+        return item;
     }
 
     public static void Add(Grid grid, UIElement child, int col, int row = 0)

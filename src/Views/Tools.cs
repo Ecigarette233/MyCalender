@@ -20,26 +20,40 @@ public partial class MainWindow
 
     private ContextMenu MainMenu(FrameworkElement sender,RoutedEventArgs args)
     {
-        var menu=new ContextMenu { MinWidth=190 };
-        MenuItem(menu,"内容搜索",()=>Search(sender,args),!privateMode,"Ctrl+F");
-        MenuItem(menu,"选择日期",()=>PickDate(sender,args));
-        if (focus!=Dates.Today) MenuItem(menu,"回到今天",()=>Navigate(Dates.Today),shortcut:"Home");
-        if (history.Count>0) MenuItem(menu,"撤销",Undo,shortcut:"Ctrl+Z");
-        if (future.Count>0) MenuItem(menu,"重做",Redo,shortcut:"Ctrl+Y");
+        var menu=new ContextMenu { MinWidth=208 };
+        TextBlock Icon(string glyph)
+        {
+            var icon=Label(glyph,14,Muted);
+            icon.FontFamily=new FontFamily("Segoe MDL2 Assets");
+            icon.Width=26;
+            return icon;
+        }
+        void Command(string glyph,string title,Action action,bool enabled=true,string shortcut="")
+        {
+            MenuItem(menu,title,action,enabled,shortcut).Icon=Icon(glyph);
+        }
+        Command("\uE721","搜索任务",()=>Search(sender,args),!privateMode,"Ctrl+F");
+        Command("\uE787","选择日期",()=>PickDate(sender,args));
+        Command("\uE8D1","回到今天",()=>Navigate(Dates.Today),focus!=Dates.Today,"Home");
         menu.Items.Add(new Separator());
-        MenuItem(menu,"调整位置和大小",AdjustBounds);
-        MenuItem(menu,prefs.Locked ? "解锁位置" : "锁定位置",()=>LockClick(null,null));
-        MenuItem(menu,"便签管理",ManageNotes,!privateMode);
-        MenuItem(menu,privateMode ? "显示日历内容" : "隐藏日历内容",()=>{if(!SaveNote())return;privateMode=!privateMode;ApplySettings();});
-        MenuItem(menu,"隐藏到托盘",Hide);
+        Command("\uE7A7","撤销",Undo,history.Count>0,"Ctrl+Z");
+        Command("\uE7A6","重做",Redo,future.Count>0,"Ctrl+Y");
         menu.Items.Add(new Separator());
-        MenuItem(menu,"导出存档",Export);
-        MenuItem(menu,"导入存档",Import);
-        MenuItem(menu,"打印当前视图",Print);
+        Command("\uE7C2","调整位置和大小",AdjustBounds);
+        Command(prefs.Locked ? "\uE785" : "\uE72E",prefs.Locked ? "解锁位置" : "锁定位置",()=>LockClick(null,null));
+        Command(privateMode ? "\uE890" : "\uED1A",privateMode ? "显示日历内容" : "隐藏日历内容",
+            ()=>{if(!SaveNote())return;privateMode=!privateMode;ApplySettings();});
         menu.Items.Add(new Separator());
-        MenuItem(menu,"字体和颜色",()=>Preferences(2));
-        MenuItem(menu,"日历设置",()=>Preferences());
-        MenuItem(menu,"退出 MyCalender",Close);
+        var archive=new MenuItem { Header="存档与打印", Icon=Icon("\uE8B7") };
+        MenuItem(archive,"导出存档",()=>Export(this));
+        MenuItem(archive,"导入存档",()=>Import(this));
+        archive.Items.Add(new Separator());
+        MenuItem(archive,"打印当前视图",Print);
+        menu.Items.Add(archive);
+        Command("\uE713","日历设置",()=>Preferences());
+        menu.Items.Add(new Separator());
+        Command("\uE921","隐藏到托盘",Hide);
+        Command("\uE7E8","退出 MyCalender",Close);
         menu.PlacementTarget=sender;
         menu.Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom;
         menu.HorizontalOffset = sender.ActualWidth - menu.MinWidth;
@@ -61,7 +75,7 @@ public partial class MainWindow
     private void Search(object sender,RoutedEventArgs args)
     {
         if (privateMode) return;
-        var window=Sheet(this,"内容搜索",468,454);
+        var window=Sheet(this,"搜索任务",468,454);
         var frame=Frame(window,window.Title);
         var input=new TextBox { Margin=new Thickness(0,0,0,10) };
         DockPanel.SetDock(input,Dock.Top);
@@ -104,33 +118,33 @@ public partial class MainWindow
         catch(Exception e) {MessageBox.Show(owner,e.Message,"迁移未完成");}
     }
 
-    private void Export()
+    private void Export(Window owner)
     {
         if (!SaveNote()) return;
         var dialog=new SaveFileDialog { Filter="MyCalender 存档|*.json",FileName=$"MyCalender-{DateTime.Today:yyyyMMdd}" };
-        if(dialog.ShowDialog(this)!=true) return;
+        if(dialog.ShowDialog(owner)!=true) return;
         try
         {
             if (Path.GetDirectoryName(dialog.FileName)!.Equals(Storage.Folder,StringComparison.OrdinalIgnoreCase))
                 throw new IOException("请选择数据目录以外的位置存放备份。");
             Storage.Save(dialog.FileName,agenda,backup:false);
         }
-        catch(Exception e) {MessageBox.Show(this,e.Message,"导出失败");}
+        catch(Exception e) {MessageBox.Show(owner,e.Message,"导出失败");}
     }
 
-    private void Import()
+    private void Import(Window owner)
     {
         if (!SaveNote()) return;
         var dialog=new OpenFileDialog { Filter="MyCalender 存档|*.json" };
-        if(dialog.ShowDialog(this)!=true)return;
+        if(dialog.ShowDialog(owner)!=true)return;
         try
         {
             var incoming=Storage.Parse<Agenda>(dialog.FileName);
-            if(MessageBox.Show(this,$"用存档中的 {incoming.Tasks.Count} 条任务、{incoming.Notes.Count} 张便签、{incoming.Goals.Count} 个独立倒数日、{incoming.Templates.Count} 个模板和日期底色替换当前内容？可用 Ctrl+Z 撤销。",
+            if(MessageBox.Show(owner,$"用存档中的 {incoming.Tasks.Count} 条任务、{incoming.Notes.Count} 张便签、{incoming.Goals.Count} 个独立倒数日、{incoming.Templates.Count} 个模板和日期底色替换当前内容？可用 Ctrl+Z 撤销。",
                 "导入存档",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes)
                 Commit(incoming);
         }
-        catch(Exception e) { MessageBox.Show(this,e.Message,"无法读取备份"); }
+        catch(Exception e) { MessageBox.Show(owner,e.Message,"无法读取备份"); }
     }
 
     private void Print()

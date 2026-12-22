@@ -45,10 +45,6 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: MyCalender-x64
@@ -56,4 +52,13 @@ jobs:
       - name: Publish tagged version
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$env:GITHUB_REF_NAME" dist/MyCalender-Setup-x64.exe dist/MyCalender-Setup-x64.exe.sha256 --verify-tag --title "MyCalender $env:GITHUB_REF_NAME" --notes-from-tag
+        run: |
+          # The runner's local tag can point directly at the commit and lose the annotation.
+          $repo = $env:GITHUB_REPOSITORY
+          $tag = $env:GITHUB_REF_NAME
+          $ref = gh api "repos/$repo/git/ref/tags/$tag" | ConvertFrom-Json
+          if ($ref.object.type -ne 'tag') { throw "Expected annotated tag $tag" }
+          $annotation = gh api "repos/$repo/git/tags/$($ref.object.sha)" | ConvertFrom-Json
+          if ($env:GITHUB_SHA -notin @($annotation.object.sha, $ref.object.sha) -or !$annotation.message.Trim()) { throw "Invalid release tag $tag" }
+          $annotation.message | Set-Content notes.md -Encoding utf8NoBOM
+          gh release create $tag dist/MyCalender-Setup-x64.exe dist/MyCalender-Setup-x64.exe.sha256 --repo $repo --verify-tag --title "MyCalender $tag" --notes-file notes.md

@@ -174,8 +174,8 @@ public partial class MainWindow
         var style=goal.Style;
         var background=Paint(style.Background,style.Shade/100.0);
         bool light=WidgetInk(background.Color)!=Brushes.White;
-        var ink=light ? Paint("#142F3B") : Brushes.White;
-        var accent=light ? Paint("#0B7167") : Paint("#A1F2DC");
+        var ink=light ? Paint("#162D38") : Brushes.White;
+        var accent=light ? Paint("#096B63") : Paint("#A1F2DC");
         sheet.Background=background;
         var grid=new Grid { Background=Brushes.Transparent };
         sheet.Content=grid;
@@ -185,40 +185,44 @@ public partial class MainWindow
         int days=(goal.Date-today).Days;
         var count=Label("",style.Size,days<0 ? ink : accent);
         count.FontFamily=new FontFamily("Segoe UI, Microsoft YaHei UI");
+        count.FontWeight=FontWeights.SemiBold;
         count.Inlines.Add(new System.Windows.Documents.Run(days==0 ? "今天" : Math.Abs(days).ToString()));
-        var unit=new System.Windows.Documents.Run(days>0 ? " 天" : " 天前");
+        var unit=new System.Windows.Documents.Run(days>0 ? "  天" : "  天前") { FontWeight=FontWeights.Normal };
         if(days!=0) count.Inlines.Add(unit);
         var number=new Viewbox { Child=count,StretchDirection=StretchDirection.DownOnly,
             Margin=new Thickness(8,2,8,4),VerticalAlignment=VerticalAlignment.Center };
         grid.Children.Add(number);
-        var line=new Border { Background=ink,Opacity=.20,Width=1,HorizontalAlignment=HorizontalAlignment.Right };
+        var line=new Border { Background=ink,Opacity=.15,Width=1,HorizontalAlignment=HorizontalAlignment.Right };
         grid.Children.Add(line);
         var info=new StackPanel { VerticalAlignment=VerticalAlignment.Center };
         Add(grid,info,1);
-        var title=Label(goal.Title,17,ink);
-        title.ToolTip=goal.Title;
-        var date=Label(goal.Date.ToString("yyyy.MM.dd  ·  ddd",language),12.5,ink);
+        var title=Label(goal.Title,16,ink);
+        title.FontWeight=FontWeights.SemiBold;
+        title.TextWrapping=TextWrapping.Wrap;
+        title.ToolTip=new ToolTip { Content=goal.Title, PlacementTarget=grid, Placement=PlacementMode.Top };
+        var date=Label("",12,ink);
         date.FontFamily=count.FontFamily;
-        date.Opacity=.78;
+        date.Opacity=light ? .72 : .80;
         info.Children.Add(title);
         info.Children.Add(date);
         void ArrangeCard(double width,double height)
         {
             double scale=Clamp(Math.Min(width/280,height/86),.72,1.65);
-            double pad=Clamp(width*.064,11,30);
-            column.Width=new GridLength(Clamp(Math.Min(width*.376,height*1.36),78,width*.413));
-            count.FontSize=(days==0 ? 25 : style.Size)*scale;
-            unit.FontSize=Math.Max(10,12*scale);
-            line.Height=38*scale;
+            double pad=Clamp(width*.057,11,28);
+            column.Width=new GridLength(Clamp(Math.Min(width*.36,height*1.36),72,width*.40));
+            count.FontSize=(days==0 ? 24 : style.Size)*scale;
+            unit.FontSize=Math.Max(10,11.5*scale);
+            line.Height=32*scale;
             info.Margin=new Thickness(pad,0,pad*.72,0);
-            date.FontSize=Math.Max(11,12.5*scale);
-            date.Margin=new Thickness(0,Clamp(height*.084,4,16),0,0);
+            date.FontSize=Math.Max(11,12*scale);
+            date.Margin=new Thickness(0,Clamp(height*.065,4,12),0,0);
             double available=width-column.Width.Value-info.Margin.Left-info.Margin.Right;
-            date.Text=goal.Date.ToString(available<112 ? "MM月dd日 · ddd" : "yyyy.MM.dd  ·  ddd",language);
-            title.FontSize=Clamp(available/Math.Max(1,goal.Title.Length),12.5,Math.Max(14,17*scale));
-            title.TextWrapping=TextWrapping.Wrap;
-            title.LineHeight=title.FontSize*1.3;
-            title.MaxHeight=Math.Ceiling(title.LineHeight)*(height>=title.LineHeight*2+date.FontSize*1.5+date.Margin.Top+10 ? 2 : 1);
+            date.Text=goal.Date.ToString(available<date.FontSize*10 ? "MM月dd日  ·  ddd" : "yyyy.MM.dd  ·  ddd",language);
+            // Reserve the gear's column even while hidden so hover never reflows the title.
+            title.Margin=new Thickness(0,0,Math.Max(0,38-info.Margin.Right),0);
+            title.FontSize=Math.Max(14,16*scale);
+            title.LineHeight=Math.Ceiling(title.FontSize*1.35);
+            title.MaxHeight=title.LineHeight*(height>=title.LineHeight*2+date.FontSize*1.5+date.Margin.Top+10 ? 2 : 1);
         }
         ArrangeCard(sheet.Width,sheet.Height);
         grid.SizeChanged+=(_,e)=>ArrangeCard(e.NewSize.Width,e.NewSize.Height);
@@ -233,17 +237,22 @@ public partial class MainWindow
             MenuItem(menu,"隐藏倒数日",()=>Change(style with { Hidden=true }));
             menu.IsOpen=true;
         }
-        var gear=Button("\uE713",Menu,"倒数日设置");
+        var gear=Button("\uE713",Menu);
+        System.Windows.Automation.AutomationProperties.SetName(gear,"倒数日设置");
         gear.FontFamily=new FontFamily("Segoe MDL2 Assets");
         gear.Foreground=ink;
         gear.HorizontalAlignment=HorizontalAlignment.Right;
         gear.VerticalAlignment=VerticalAlignment.Top;
-        gear.Padding=new Thickness(3);
+        gear.Width=gear.Height=28;
+        gear.FontSize=14;
+        gear.Padding=new Thickness(0);
         gear.Margin=new Thickness(0,6,6,0);
         gear.Opacity=0;
-        grid.Children.Add(gear);
-        grid.MouseEnter+=(_,_)=>gear.Opacity=1;
-        grid.MouseLeave+=(_,_)=>gear.Opacity=0;
+        Add(grid,gear,1);
+        void ShowGear() => gear.Opacity=grid.IsMouseOver || gear.IsKeyboardFocused ? 1 : 0;
+        grid.MouseEnter+=(_,_)=>ShowGear();
+        grid.MouseLeave+=(_,_)=>ShowGear();
+        gear.IsKeyboardFocusedChanged+=(_,_)=>ShowGear();
         grid.MouseRightButtonUp+=(_,_)=>Menu();
         grid.MouseLeftButtonDown+=(_,e)=>{
             if(e.ClickCount==2) { EditGoal(goal); return; }
@@ -252,11 +261,11 @@ public partial class MainWindow
         };
     }
 
-    private void EditGoal(Goal? original)
+    private void EditGoal(Goal? original,Window? owner=null)
     {
         var goal=original ?? new Goal(Guid.NewGuid(),focus,"",new CardStyle());
         bool linked=agenda.Tasks.Any(t=>t.Id==goal.Id);
-        var window=Sheet(this,original==null ? "新建倒数日" : "编辑倒数日",368,400);
+        var window=Sheet(owner ?? this,original==null ? "新建倒数日" : "编辑倒数日",368,400);
         var frame=Frame(window,window.Title);
         var fields=new StackPanel();
         var title=new TextBox { Text=goal.Title,IsReadOnly=linked };
@@ -317,9 +326,16 @@ public partial class MainWindow
 
     private void ManageGoals()
     {
+        if(privateMode) return;
         var window=Sheet(this,"管理倒数日",412,366);
-        var list=new StackPanel();
+        var list=GoalList(goal=>{window.Close();EditGoal(goal);});
         Frame(window,window.Title).Children.Add(new ScrollViewer { Content=list,VerticalScrollBarVisibility=ScrollBarVisibility.Auto });
+        window.ShowDialog();
+    }
+
+    private StackPanel GoalList(Action<Goal> editGoal)
+    {
+        var list=new StackPanel();
         void Refresh()
         {
             list.Children.Clear();
@@ -331,7 +347,7 @@ public partial class MainWindow
                 });
                 DockPanel.SetDock(toggle,Dock.Right);
                 line.Children.Add(toggle);
-                var edit=Button("",()=>{window.Close();EditGoal(goal);},"编辑或移除倒数日");
+                var edit=Button("",()=>editGoal(goal),"编辑或移除倒数日");
                 edit.HorizontalContentAlignment=HorizontalAlignment.Stretch;
                 edit.Content=Label($"{goal.Date:yyyy-MM-dd}    {goal.Title}");
                 line.Children.Add(edit);
@@ -340,6 +356,6 @@ public partial class MainWindow
             if(list.Children.Count==0) list.Children.Add(Label("暂无倒数日。也可以右键日历任务，选择「设为倒数日」。",12,Muted));
         }
         Refresh();
-        window.ShowDialog();
+        return list;
     }
 }

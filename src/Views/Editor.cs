@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -17,7 +18,8 @@ public partial class MainWindow
         public readonly TextBox Title = new()
         {
             Text = task.Title, TextWrapping = TextWrapping.Wrap,
-            BorderThickness = new Thickness(0), Padding = new Thickness(4), CaretBrush = Brushes.White
+            BorderThickness = new Thickness(0), Padding = new Thickness(1,5,1,5),
+            Background = Brushes.Transparent, CaretBrush = Brushes.White
         };
         public readonly CheckBox Done = new() { VerticalAlignment=VerticalAlignment.Center };
     }
@@ -25,51 +27,105 @@ public partial class MainWindow
     private void Edit(DateTime day, FrameworkElement? cell, Guid? selected = null)
     {
         if (privateMode) return;
-        var window = Sheet(this,day.ToString("yyyy年M月d日"),242,292);
+        var window = Sheet(this,day.ToString("yyyy年M月d日",language),278,292);
         if (cell != null) Near(window,cell);
         var originals = OnDay(day);
         var rows = new List<Draft>();
-        var accept = Button("✓",Save,"保存  Ctrl+Enter");
+        var accept = Button("保存",Save);
+        var panel = Frame(window, window.Title+"   "+day.ToString("ddd",language),accept);
+        panel.Margin = new Thickness(12,9,12,6);
+        accept.FontSize = 13;
+        accept.Padding = new Thickness(10,4,10,4);
         accept.Foreground = Accent;
-        var panel = Frame(window, window.Title,accept);
-        panel.Margin = new Thickness(9,6,9,5);
-        var tools = new System.Windows.Controls.Primitives.UniformGrid { Rows=1, Margin=new Thickness(0,5,0,0) };
+        accept.Background = Paint("#57C9FC",.10);
+        AutomationProperties.SetAcceleratorKey(accept,"Ctrl+Enter");
+        var tools = new DockPanel { Margin=new Thickness(-4,6,-4,0), LastChildFill=false };
         DockPanel.SetDock(tools,Dock.Bottom);
         panel.Children.Add(tools);
         var list = new StackPanel();
-        var scroll = new ScrollViewer { Content=list, Background=UI.Panel, Padding=new Thickness(4),
+        var scroll = new ScrollViewer { Content=list, Background=UI.Panel, Padding=new Thickness(12,6,10,6),
+            Margin=new Thickness(-12,0,-12,0),
             VerticalScrollBarVisibility=ScrollBarVisibility.Auto, HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled };
         panel.Children.Add(scroll);
         Draft active = null!;
+
+        Button Tool(string glyph,string name,string hint)
+        {
+            var button=new Button { Content=glyph };
+            button.FontFamily=new FontFamily("Segoe MDL2 Assets");
+            button.FontSize=15;
+            button.Width=36;
+            button.Height=30;
+            button.Padding=new Thickness(0);
+            button.Foreground=Muted;
+            button.ToolTip=new ToolTip { Content=hint, Background=UI.Panel, Foreground=Brushes.White,
+                BorderBrush=window.BorderBrush, Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom };
+            AutomationProperties.SetName(button,name);
+            tools.Children.Add(button);
+            return button;
+        }
+        var color=Tool("\uE790","颜色","文字颜色");
+        var bold=Tool("\uE8DD","粗体","粗体  Ctrl+B");
+        tools.Children.Add(new Border { Width=1, Height=14, Margin=new Thickness(5,0,5,0), Background=window.BorderBrush });
+        var done=Tool("\uE73A","完成","切换完成状态");
+        var time=Tool("\uE823","时间","时间、提醒与重复");
+        var add=Tool("\uE710","新增一行","新增一行  Enter");
+        DockPanel.SetDock(add,Dock.Right);
+        color.Click+=(_,_)=>Colors();
+        bold.Click+=(_,_)=>Bold();
+        done.Click+=(_,_)=>ToggleDone();
+        time.Click+=(_,_)=>Schedule();
+        add.Click+=(_,_)=>NewLine();
 
         void Style(Draft row)
         {
             row.Title.FontWeight = row.Item.Bold ? FontWeights.Bold : FontWeights.Normal;
             row.Title.Foreground = Paint(row.Item.Ink ?? Palette[row.Item.Color]);
-            row.Title.TextDecorations = row.Done.IsChecked == true ? TextDecorations.Strikethrough : null;
-            row.Title.Background = Brushes.Transparent;
+            bool finished=row.Done.IsChecked==true;
+            row.Title.TextDecorations = finished ? TextDecorations.Strikethrough : null;
+            row.Title.Opacity = finished ? .65 : 1;
+            if (row!=active) return;
+            color.Foreground=row.Title.Foreground;
+            bold.Foreground=row.Item.Bold ? Accent : Muted;
+            done.Foreground=finished ? Accent : Muted;
+            time.Foreground=row.Item.Time!=null || row.Item.Repeat!=Repeat.None ? Accent : Muted;
         }
 
         void ActivateRow(Draft row)
         {
-            var previous = active;
             active = row;
-            if (previous != null) Style(previous);
             Style(row);
+        }
+
+        void ToggleDone()
+        {
+            active.Done.IsChecked=active.Done.IsChecked!=true;
+            Style(active);
+            active.Title.Focus();
+        }
+
+        void Schedule()
+        {
+            ScheduleEditor(window,active,day);
+            Style(active);
+            active.Title.Focus();
         }
 
         void Insert(Todo task)
         {
             var row = new Draft(task);
             rows.Add(row);
-            var line = new DockPanel();
+            var line = new DockPanel { Margin=new Thickness(0,1,0,1) };
             row.Done.IsChecked = task.Finished(day);
             row.Done.Visibility = prefs.EditorCheck ? Visibility.Visible : Visibility.Collapsed;
             row.Done.Click += (_,_) => { ActivateRow(row); row.Title.Focus(); };
             row.Title.GotKeyboardFocus += (_,_) => ActivateRow(row);
             row.Title.FontSize = prefs.Size;
-            line.Children.Add(row.Done);
-            line.Children.Add(Label(Prefix(rows.Count),prefs.Size,Muted));
+            var prefix = new StackPanel { Orientation=Orientation.Horizontal,
+                VerticalAlignment=VerticalAlignment.Top, Margin=new Thickness(0,row.Title.Padding.Top,0,0) };
+            prefix.Children.Add(row.Done);
+            prefix.Children.Add(Label(Prefix(rows.Count),prefs.Size,Muted));
+            line.Children.Add(prefix);
             line.Children.Add(row.Title);
             list.Children.Add(line);
             Style(row);
@@ -141,19 +197,7 @@ public partial class MainWindow
 
         foreach (var item in originals) Insert(item);
         if (rows.Count == 0) Insert(new Todo(day,""));
-        active = rows.FirstOrDefault(row=>row.Item.Id == selected) ?? rows[^1];
-        tools.Children.Add(Button("颜色",Colors));
-        var bold = Button("B",Bold,"粗体  Ctrl+B");
-        bold.FontWeight=FontWeights.Bold;
-        tools.Children.Add(bold);
-        tools.Children.Add(Button("完成",()=>{active.Done.IsChecked = active.Done.IsChecked != true; Style(active);}));
-        tools.Children.Add(Button("时间",()=>ScheduleEditor(window,active,day),"时间、提醒与重复"));
-        tools.Children.Add(Button("＋",NewLine,"新增一行"));
-        foreach (Button button in tools.Children)
-        {
-            button.Padding = new Thickness(2,4,2,4);
-            button.Foreground = Muted;
-        }
+        ActivateRow(rows.FirstOrDefault(row=>row.Item.Id == selected) ?? rows[^1]);
         window.Loaded += (_,_) => { active.Title.Focus(); active.Title.CaretIndex=active.Title.Text.Length; };
         window.PreviewKeyDown += (_,e) =>
         {

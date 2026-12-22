@@ -208,13 +208,22 @@ public partial class MainWindow
             var input=Controls<TextBox>(editor).First();
             input.Focus();
             input.Text="整理笔记";
-            Click(editor,"B");
+            Click(editor,"粗体");
             Click(editor,"完成");
-            Click(editor,"＋");
+            var boldTool=Controls<Button>(editor).Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)=="粗体");
+            bool showsBold=boldTool.Foreground==UI.Accent;
+            Click(editor,"新增一行");
             editor.UpdateLayout();
-            Controls<TextBox>(editor).Last().Text="选课";
+            var next=Controls<TextBox>(editor).Last();
+            next.Text="计算机组成原理（文清321）";
             Snapshot(editor,"editor");
-            Click(editor,"✓");
+            next.Text="整理本周的课程笔记和实验报告，核对所有课程的考试时间与地点";
+            Snapshot(editor,"editor-wrap");
+            bool wrapped=next.LineCount>1 && next.ActualHeight>input.ActualHeight;
+            next.Text="选课";
+            bool resetsBold=boldTool.Foreground==UI.Muted;
+            Click(editor,"保存");
+            Check(showsBold && resetsBold && wrapped,"editor toolbar follows active row and long tasks wrap");
         },DispatcherPriority.ApplicationIdle);
         var initial=cells.ToDictionary(p=>p.Key,p=>p.Value.Child);
         Edit(day,cells[day]);
@@ -299,28 +308,65 @@ public partial class MainWindow
         menu.IsOpen=true;
         Snapshot(menu,"menu");
         Check(menu.ActualWidth>=190 && menu.ActualHeight>200,"menu layout");
+        var commands=menu.Items.OfType<MenuItem>().ToArray();
+        Check(commands.Where(m=>m.InputGestureText!="").Select(m=>m.InputGestureText)
+            .SequenceEqual(new[]{"Ctrl+F","Home","Ctrl+Z","Ctrl+Y"}),"navigation and edit shortcuts");
+        var archiveMenu=commands.Single(m=>m.HasItems);
+        archiveMenu.IsSubmenuOpen=true;
+        menu.UpdateLayout();
+        var popup=(System.Windows.Controls.Primitives.Popup)archiveMenu.Template.FindName("PART_Popup",archiveMenu);
+        Check(popup.IsOpen && archiveMenu.Items.OfType<MenuItem>().Select(m=>m.Header)
+            .SequenceEqual(new[]{"导出存档","导入存档","打印当前视图"}),"archive and print submenu");
+        Snapshot((FrameworkElement)popup.Child,"archive-menu");
+        archiveMenu.IsSubmenuOpen=false;
         menu.IsOpen=false;
         var settingsCheck=Dispatcher.InvokeAsync(()=>
         {
             var settings=OwnedWindows.Cast<Window>().Single(w=>w.IsVisible);
-            Click(settings,"浮动月份");
-            Check(prefs.View==0 && cells.Count==prefs.Rows*7,"floating month preview");
-            Click(settings,"浮动单行");
-            Check(prefs.View==3 && cells.Count==prefs.Columns,"floating row preview");
-            Click(settings,"固定单行");
-            Check(prefs.View==2 && cells.Count==7,"fixed week preview");
-            Click(settings,"完整月份");
-            Check(prefs.View==1 && cells.Count==31,"month preview");
-            Click(settings,"单元格");
-            Click(settings,"圆点");
-            Check(Prefix(1).StartsWith("•"),"bullet preview");
-            Click(settings,"数字编号");
-            Snapshot(settings,"cell-options");
-            foreach(var name in new[]{"单元格","字体和颜色","便签","高级","关于"}) Click(settings,name);
-            Snapshot(settings,"updates");
-            Click(settings,"日历");
-            Snapshot(settings,"settings");
-            settings.Close();
+            try
+            {
+                var initialPrefs=System.Text.Json.JsonSerializer.Serialize(prefs);
+                var initialData=File.ReadAllText(Storage.Items);
+                bool Has(string label)
+                {
+                    settings.UpdateLayout();
+                    return Controls<TextBlock>(settings).Any(t=>t.Text==label);
+                }
+                Check(Has("联网更新放假安排") && Has("显示教学周数"),"calendar date settings");
+                Click(settings,"浮动月份");
+                Check(prefs.View==0 && cells.Count==prefs.Rows*7,"floating month preview");
+                Click(settings,"浮动单行");
+                Check(prefs.View==3 && cells.Count==prefs.Columns,"floating row preview");
+                Click(settings,"固定单行");
+                Check(prefs.View==2 && cells.Count==7,"fixed week preview");
+                Click(settings,"完整月份");
+                Check(prefs.View==1 && cells.Count==31,"month preview");
+                Click(settings,"单元格");
+                Click(settings,"圆点");
+                Check(Prefix(1).StartsWith("•"),"bullet preview");
+                Click(settings,"数字编号");
+                Snapshot(settings,"cell-options");
+                Click(settings,"日历");
+                Click(settings,"外观与布局");
+                Check(Has("字体") && Has("今日边框") && Has("锁定日历位置和大小"),"calendar appearance settings");
+                Snapshot(settings,"appearance");
+                Click(settings,"便签");
+                Check(Has("显示便签") && Has("便签管理"),"note settings");
+                Click(settings,"倒数日");
+                Check(Has("卡片管理") && Has("新建倒数日"),"countdown settings");
+                Click(settings,"通用");
+                Check(Has("本机提醒") && Has("启动软件时检查 GitHub 更新") && Has("导出存档") && Has("导入存档"),"general settings");
+                Snapshot(settings,"general");
+                Click(settings,"关于");
+                Check(Has("检查更新") && Has("使用帮助"),"version and help");
+                Snapshot(settings,"updates");
+                Click(settings,"日历");
+                Click(settings,"视图与日期");
+                Snapshot(settings,"settings");
+                Check(System.Text.Json.JsonSerializer.Serialize(prefs)==initialPrefs &&
+                    File.ReadAllText(Storage.Items)==initialData,"settings round trip preserves options and data");
+            }
+            finally { settings.Close(); }
         },DispatcherPriority.ApplicationIdle);
         Preferences();
         Check(settingsCheck.Task.IsCompleted,"settings actions ran");
@@ -535,13 +581,31 @@ public partial class MainWindow
         var goal=agenda.Goals.Single();
         var card=goalViews[goal.Id];
         Snapshot(card,"goal");
+        var gear=Controls<Button>(card).Single();
+        var origin=gear.TranslatePoint(new Point(),card);
+        Check(gear.ActualWidth==28 && origin.X>card.ActualWidth-36 && origin.Y<8,"card settings in top right");
+        gear.Opacity=1;
+        Snapshot(card,"goal-hover");
         Check(card.Topmost && goal.Style.Locked && goal.Style.Left!=null,"standalone pinned locked goal");
         Check(Controls<TextBlock>(card).SelectMany(t=>t.Inlines.OfType<System.Windows.Documents.Run>()).Any(r=>r.Text=="18"),"day count");
         var loaded=Storage.Parse<Agenda>(Storage.Items);
         Check(loaded.Version==4 && loaded.Templates.Single().Fields[1]=="座位号" && loaded.Goals.Single()==goal,"v4 portable templates and countdowns");
+        Dialog(()=>Preferences(SettingsPage.Goals),w=>{
+            Snapshot(w,"countdown-settings");
+            var labels=Controls<TextBlock>(w).Select(t=>t.Text).ToList();
+            Check(Goals().All(g=>labels.Any(t=>t.EndsWith(g.Title))),"manager shows task and standalone cards");
+        });
         privateMode=true;
         ApplySettings();
         Check(goalViews.Count==0,"privacy hides cards");
+        Dialog(()=>Preferences(SettingsPage.Goals),w=>{
+            w.UpdateLayout();
+            Check(!Controls<TextBlock>(w).Any(t=>t.Text.Contains(goal.Title)) &&
+                !Controls<Button>(w).Any(b=>b.Content as string=="新建倒数日"),"privacy hides card manager");
+            Click(w,"便签");
+            w.UpdateLayout();
+            Check(!Controls<Button>(w).Single(b=>b.Content as string=="便签管理").IsEnabled,"privacy disables note manager");
+        });
         Check(!MainMenu(MenuButton,new RoutedEventArgs()).Items.OfType<MenuItem>()
             .Single(m=>m.InputGestureText=="Ctrl+F").IsEnabled,"privacy disables content search");
         privateMode=false;
@@ -573,6 +637,19 @@ public partial class MainWindow
         resized.Height=62;
         resized.UpdateLayout();
         Snapshot(resized,"goal-small");
+        var dark=goal with { Title="研究生入学考试报名截止", Date=today.AddDays(128),
+            Style=goal.Style with { Background="#102238", Shade=87 } };
+        DrawGoal(resized,dark);
+        resized.UpdateLayout();
+        var compactGear=Controls<Button>(resized).Single();
+        compactGear.Opacity=1;
+        Snapshot(resized,"goal-compact");
+        var caption=Controls<TextBlock>(resized).Single(t=>t.Text==dark.Title);
+        Check(caption.TranslatePoint(new Point(caption.ActualWidth,0),resized).X<=
+            compactGear.TranslatePoint(new Point(),resized).X,"long title leaves room for card settings");
+        resized.Width=280;
+        resized.Height=86;
+        Snapshot(resized,"goal-dark");
         Check(Commit(before) && goalViews.Count==0,"restore previous calendar");
         Navigate(day);
     }

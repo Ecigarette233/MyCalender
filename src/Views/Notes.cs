@@ -23,7 +23,7 @@ public partial class MainWindow
     {
         var menu=new ContextMenu { PlacementTarget=(FrameworkElement)sender,Placement=PlacementMode.Bottom };
         MenuItem(menu,"新建便签",NewNote,!privateMode);
-        MenuItem(menu,"便签设置",()=>Preferences(3));
+        MenuItem(menu,"便签设置",()=>Preferences(SettingsPage.Notes));
         MenuItem(menu,"便签管理",ManageNotes,!privateMode);
         menu.IsOpen=true;
     }
@@ -89,7 +89,7 @@ public partial class MainWindow
         gear.Click+=(_,_)=>{
             var menu=new ContextMenu { PlacementTarget=gear, Placement=PlacementMode.Bottom, HorizontalOffset=-124 };
             MenuItem(menu,"新建便签",NewNote);
-            MenuItem(menu,"便签设置",()=>Preferences(3));
+            MenuItem(menu,"便签设置",()=>Preferences(SettingsPage.Notes));
             MenuItem(menu,"便签管理",ManageNotes);
             menu.Items.Add(new Separator());
             bool locked=agenda.Notes.First(n=>n.Id==id).Locked;
