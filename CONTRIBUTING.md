@@ -23,7 +23,7 @@ Use three numeric components in the project file. Increase the major number for 
 
 1. Update `Version` in `src/MyCalender.csproj`. Review the release on a clean checkout. Preserve the license files.
 2. Push the source tree to the intended GitHub repository. Exclude build outputs, local data and SDK caches. Check the Windows workflow result on the commit.
-3. Push a matching annotated tag with concise release notes and any known issues in its message. Omit the final zero patch number, so `1.0.0` uses `v1.0` and `1.0.1` uses `v1.0.1`. A version-tag push runs the checks and creates a Release with the tag message, installer and SHA-256 file. The release job alone has repository write permission. A manual run only builds the artifact.
+3. Push a matching annotated tag with concise release notes and any known issues in its message. Omit the final zero patch number, so `1.0.0` uses `v1.0` and `1.0.1` uses `v1.0.1`. Keep positive hotfix revisions, e.g. `v1.2.3.1`. Clients through v1.2.3 cannot detect four-part tags. A version-tag push runs the checks and creates a Release with the tag message, installer and SHA-256 file. The release job alone has repository write permission. A manual run only builds the artifact.
 4. Download the release and compare its SHA-256 to the checksum. Test with a copy of a previous calendar.
 
 ### Download endpoints

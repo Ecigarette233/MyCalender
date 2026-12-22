@@ -33,13 +33,13 @@ public partial class MainWindow
         var rows = new List<Draft>();
         var accept = Button("保存",Save);
         var panel = Frame(window, window.Title+"   "+day.ToString("ddd",language),accept);
-        panel.Margin = new Thickness(12,9,12,6);
+        panel.Margin = new Thickness(12,9,12,1);
         accept.FontSize = 13;
         accept.Padding = new Thickness(10,4,10,4);
         accept.Foreground = Accent;
         accept.Background = Paint("#57C9FC",.10);
         AutomationProperties.SetAcceleratorKey(accept,"Ctrl+Enter");
-        var tools = new DockPanel { Margin=new Thickness(-4,6,-4,0), LastChildFill=false };
+        var tools = new DockPanel { Margin=new Thickness(-4,1,-4,0), LastChildFill=false };
         DockPanel.SetDock(tools,Dock.Bottom);
         panel.Children.Add(tools);
         var list = new StackPanel();
@@ -49,13 +49,17 @@ public partial class MainWindow
         panel.Children.Add(scroll);
         Draft active = null!;
 
-        Button Tool(string glyph,string name,string hint)
+        Button Tool(string path,string name,string hint)
         {
-            var button=new Button { Content=glyph };
-            button.FontFamily=new FontFamily("Segoe MDL2 Assets");
-            button.FontSize=15;
-            button.Width=36;
-            button.Height=30;
+            // Keep the hit target much larger than the fine-line artwork.
+            var icon=new System.Windows.Shapes.Path
+            {
+                Data=Geometry.Parse(path), Width=14, Height=14, StrokeThickness=1.1,
+                StrokeStartLineCap=PenLineCap.Round, StrokeEndLineCap=PenLineCap.Round
+            };
+            var button=new Button { Content=icon, Width=36, Height=28 };
+            icon.SetBinding(System.Windows.Shapes.Shape.StrokeProperty,
+                new System.Windows.Data.Binding(nameof(Foreground)) { Source=button });
             button.Padding=new Thickness(0);
             button.Foreground=Muted;
             button.ToolTip=new ToolTip { Content=hint, Background=UI.Panel, Foreground=Brushes.White,
@@ -64,12 +68,12 @@ public partial class MainWindow
             tools.Children.Add(button);
             return button;
         }
-        var color=Tool("\uE790","颜色","文字颜色");
-        var bold=Tool("\uE8DD","粗体","粗体  Ctrl+B");
-        tools.Children.Add(new Border { Width=1, Height=14, Margin=new Thickness(5,0,5,0), Background=window.BorderBrush });
-        var done=Tool("\uE73A","完成","切换完成状态");
-        var time=Tool("\uE823","时间","时间、提醒与重复");
-        var add=Tool("\uE710","新增一行","新增一行  Enter");
+        var color=Tool("M7 1 A6 6 0 1 0 7 13 C9.8 13 6.3 9.5 9.6 9.5 H10.5 C15 9.5 13 1 7 1 Z M4 6 h.45 M6.5 4 h.45 M10 5 h.45","颜色","文字颜色");
+        var bold=Tool("M4 2 V12 H8 C12 12 12 7 8 7 H4 M4 2 H7.5 C11.5 2 11.5 7 7.5 7","粗体","粗体  Ctrl+B");
+        tools.Children.Add(new Border { Width=1, Height=11, Margin=new Thickness(4,0,4,0), Background=window.BorderBrush });
+        var done=Tool("M1.5 1.5 H12.5 V12.5 H1.5 Z M4 7 L6 9 10 5","完成","切换完成状态");
+        var time=Tool("M7 1 A6 6 0 1 1 6.99 1 Z M7 3.5 V7 L9.5 8.5","时间","时间、提醒与重复");
+        var add=Tool("M1.5 7 H12.5 M7 1.5 V12.5","新增一行","新增一行  Enter");
         DockPanel.SetDock(add,Dock.Right);
         color.Click+=(_,_)=>Colors();
         bold.Click+=(_,_)=>Bold();
@@ -199,6 +203,11 @@ public partial class MainWindow
         if (rows.Count == 0) Insert(new Todo(day,""));
         ActivateRow(rows.FirstOrDefault(row=>row.Item.Id == selected) ?? rows[^1]);
         window.Loaded += (_,_) => { active.Title.Focus(); active.Title.CaretIndex=active.Title.Text.Length; };
+        window.Deactivated += (_,_) =>
+        {
+            if (!ClickedDesktop()) return;
+            window.Dispatcher.InvokeAsync(() => { if (window.IsVisible && !window.IsActive) window.Close(); });
+        };
         window.PreviewKeyDown += (_,e) =>
         {
             if (e.Key == Key.Escape) window.Close();

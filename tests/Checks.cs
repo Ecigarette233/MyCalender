@@ -84,6 +84,73 @@ public partial class MainWindow
         button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     }
 
+    private static void DoubleClick(UIElement target)
+    {
+        var e=new MouseButtonEventArgs(Mouse.PrimaryDevice,Environment.TickCount,MouseButton.Left)
+            { RoutedEvent=Mouse.PreviewMouseDownEvent };
+        typeof(MouseButtonEventArgs).GetProperty(nameof(e.ClickCount))!.SetValue(e,2);
+        target.RaiseEvent(e);
+        if (!e.Handled)
+        {
+            e.RoutedEvent=Mouse.MouseDownEvent;
+            target.RaiseEvent(e);
+        }
+    }
+
+    private void CheckCellEditing(DateTime day)
+    {
+        UpdateLayout();
+        var cell=cells[day];
+        var area=Controls<ScrollViewer>(cell).Single();
+        var point=area.TranslatePoint(new Point(area.ActualWidth/2,area.ActualHeight-5),cell);
+        var target=(UIElement)cell.InputHitTest(point);
+        var edit=Dispatcher.InvokeAsync(()=>{
+            var editor=OwnedWindows.Cast<Window>().Single(w=>w.IsVisible);
+            try
+            {
+                var fields=Controls<TextBox>(editor).ToArray();
+                Check(fields.Length==2 && fields[1].Text=="选课","double click blank space loads tasks");
+                fields[1].Text="选课确认";
+                Click(editor,"保存");
+            }
+            finally { if(editor.IsVisible) editor.Close(); }
+        },DispatcherPriority.ApplicationIdle);
+        DoubleClick(target);
+        Check(edit.Task.IsCompleted,"double click blank space in populated cell opens editor");
+        edit.Task.GetAwaiter().GetResult();
+        Check(Storage.Parse<Agenda>(Storage.Items).Tasks[1].Title=="选课确认","blank area edit saved");
+        Undo();
+        UpdateLayout();
+        var task=Controls<TextBlock>(cell).Single(t=>t.Text.Contains("整理笔记"));
+        var original=File.ReadAllText(Storage.Items);
+        var cancel=Dispatcher.InvokeAsync(()=>{
+            var editor=OwnedWindows.Cast<Window>().Single(w=>w.IsVisible);
+            try
+            {
+                var first=Controls<TextBox>(editor).First();
+                Check(first.IsKeyboardFocused,"double click text focuses the matching task");
+                first.Text="未保存";
+                var closeTime=Dispatcher.InvokeAsync(()=>{
+                    var dialog=editor.OwnedWindows.Cast<Window>().Single();
+                    dialog.Close();
+                },DispatcherPriority.ApplicationIdle);
+                Click(editor,"时间");
+                closeTime.Task.GetAwaiter().GetResult();
+                Check(editor.IsVisible && first.Text=="未保存","schedule dialog preserves draft");
+                for(int i=0;i<10;i++) Click(editor,"新增一行");
+                Snapshot(editor,"editor-long");
+                var list=Controls<ScrollViewer>(editor).First();
+                Check(list.ScrollableHeight>0,
+                    "long task list scrolls without moving the toolbar out of reach");
+            }
+            finally { if(editor.IsVisible) editor.Close(); }
+        },DispatcherPriority.ApplicationIdle);
+        DoubleClick(task);
+        Check(cancel.Task.IsCompleted,"double click task opens editor");
+        cancel.Task.GetAwaiter().GetResult();
+        Check(File.ReadAllText(Storage.Items)==original,"cancel preserves saved tasks");
+    }
+
     private static void Snapshot(FrameworkElement window,string name)
     {
         window.UpdateLayout();
@@ -146,6 +213,11 @@ public partial class MainWindow
               Updates.StableVersion(stable.Replace("1.10","1.0.1"))==new Version(1,0,1) &&
               Updates.StableVersion(stable.Replace("false","true"))==null &&
               Updates.StableVersion(stable.Replace("1.10","1.1-beta"))==null,"stable version comparison");
+        var hotfix=Updates.StableVersion(stable.Replace("1.10","1.2.3.1"));
+        Check(hotfix!=null && Updates.Tag(hotfix)=="v1.2.3.1" && hotfix>new Version(1,2,3,0) &&
+              hotfix<Updates.StableVersion(stable.Replace("1.10","1.2.4")) &&
+              Updates.StableVersion(stable.Replace("1.10","1.2.3.0"))==null &&
+              Updates.StableVersion(stable.Replace("1.10","1.2.3.1.2"))==null,"hotfix version and download tag");
         Width = 1092;
         Height = 743.3333333333334;
         Navigate(today);
@@ -207,10 +279,13 @@ public partial class MainWindow
             var editor=OwnedWindows.Cast<Window>().Single(w=>w.IsVisible);
             var input=Controls<TextBox>(editor).First();
             input.Focus();
+            Snapshot(editor,"editor-empty");
             input.Text="整理笔记";
             Click(editor,"粗体");
             Click(editor,"完成");
             var boldTool=Controls<Button>(editor).Single(b=>System.Windows.Automation.AutomationProperties.GetName(b)=="粗体");
+            Check(boldTool.ActualWidth>=36 && boldTool.ActualHeight>=28 &&
+                boldTool.Content is System.Windows.Shapes.Path { ActualHeight:14 },"fine editor icon with full hit area");
             bool showsBold=boldTool.Foreground==UI.Accent;
             Click(editor,"新增一行");
             editor.UpdateLayout();
@@ -226,12 +301,13 @@ public partial class MainWindow
             Check(showsBold && resetsBold && wrapped,"editor toolbar follows active row and long tasks wrap");
         },DispatcherPriority.ApplicationIdle);
         var initial=cells.ToDictionary(p=>p.Key,p=>p.Value.Child);
-        Edit(day,cells[day]);
+        DoubleClick(cells[day]);
         Check(editCheck.Task.IsCompleted,"editor action ran");
         editCheck.Task.GetAwaiter().GetResult();
         Check(agenda.Tasks.Count==2 && agenda.Tasks[0].Bold && agenda.Tasks[0].Done,"editor");
         Check(cells.Count(p=>p.Value.Child!=initial[p.Key])==1,"single day refresh");
         Check(Storage.Parse<Agenda>(Storage.Items).Tasks[0].Bold,"persistence");
+        CheckCellEditing(day);
         var sample = Path.Combine(Storage.Folder,"previous.json");
         File.WriteAllText(sample, """
             {"Version":2,"Tasks":[{"Date":"2026-12-10","Title":"test","Time":"12:30:00",

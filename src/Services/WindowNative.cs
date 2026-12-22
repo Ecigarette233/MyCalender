@@ -22,6 +22,26 @@ public partial class MainWindow
         source?.AddHook(KeepBelowApps);
     }
 
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll")]
+    private static extern nint WindowFromPoint(System.Drawing.Point point);
+    [DllImport("user32.dll")]
+    private static extern nint GetAncestor(nint hwnd,uint flags);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]
+    private static extern int GetClassName(nint hwnd,System.Text.StringBuilder name,int capacity);
+
+    private static bool ClickedDesktop()
+    {
+        // Deactivation also occurs on Alt+Tab and when opening an editor dialog.
+        int primary=SystemParameters.SwapButtons ? 2 : 1;
+        if (GetAsyncKeyState(primary)>=0) return false;
+        var hit=WindowFromPoint(System.Windows.Forms.Cursor.Position);
+        var root=GetAncestor(hit,2); // GA_ROOT
+        var name=new System.Text.StringBuilder(64);
+        return GetClassName(root,name,name.Capacity)>0 && name.ToString() is "Progman" or "WorkerW";
+    }
+
     private static nint KeepBelowApps(nint hwnd,int message,nint wp,nint lp,ref bool handled)
     {
         const int wmWindowPosChanging = 0x46;

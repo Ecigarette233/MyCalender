@@ -19,7 +19,7 @@ internal static class Updates
     internal static bool Installed => File.Exists(Path.Combine(AppContext.BaseDirectory,"data.path")) &&
         File.Exists(Path.Combine(AppContext.BaseDirectory,"Uninstall.exe"));
     public static readonly Version Current=typeof(App).Assembly.GetName().Version!;
-    public static string Tag(Version version) => "v"+version.ToString(version.Build>0 ? 3 : 2);
+    public static string Tag(Version version) => "v"+version.ToString(version.Revision>0 ? 4 : version.Build>0 ? 3 : 2);
 
     internal static Version? StableVersion(string json)
     {
@@ -31,7 +31,8 @@ internal static class Updates
             !root.TryGetProperty("tag_name",out var tag) || tag.ValueKind!=JsonValueKind.String) return null;
         string name=tag.GetString()!;
         if (!name.StartsWith("v",StringComparison.Ordinal) ||
-            !Version.TryParse(name.Substring(1),out var v) || v.Revision>=0) return null;
+            !Version.TryParse(name.Substring(1),out var v)) return null;
+        if (v.Revision>=0) return Tag(v)==name ? v : null;
         return new Version(v.Major,v.Minor,Math.Max(0,v.Build));
     }
 
@@ -40,7 +41,7 @@ internal static class Updates
         try
         {
             using var client=new HttpClient { Timeout=TimeSpan.FromSeconds(8),MaxResponseContentBufferSize=512000 };
-            client.DefaultRequestHeaders.UserAgent.ParseAdd("MyCalender/"+Current.ToString(3));
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("MyCalender/"+Current);
             return StableVersion(await client.GetStringAsync(Endpoint).ConfigureAwait(false));
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException)
@@ -63,7 +64,7 @@ internal static class Updates
         string url="https://github.com/Ecigarette233/MyCalender/releases/download/"+Tag(version)+"/"+Package;
         using var client=new HttpClient(new HttpClientHandler { AllowAutoRedirect=false }) {
             Timeout=TimeSpan.FromSeconds(30),MaxResponseContentBufferSize=16*1024*1024 };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("MyCalender/"+Current.ToString(3));
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("MyCalender/"+Current);
         async Task<byte[]> Fetch(string address)
         {
             using var response=await client.GetAsync(address).ConfigureAwait(false);

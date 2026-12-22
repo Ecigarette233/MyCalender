@@ -230,7 +230,8 @@ public partial class MainWindow
         var list = new StackPanel();
         foreach (var task in tasks) list.Children.Add(Row(task,day,list.Children.Count+1,cell));
         if (list.Children.Count == 0) return;
-        Add(body,new ScrollViewer { Content=list, HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,
+        // A focusable ScrollViewer consumes clicks in the space below the last task.
+        Add(body,new ScrollViewer { Content=list, Focusable=false, HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility=ScrollBarVisibility.Auto },0,1);
     }
 
