@@ -167,7 +167,6 @@ public partial class MainWindow : Window
 
     private void ApplyCalendar()
     {
-        ResizeMode = prefs.Locked ? ResizeMode.NoResize : ResizeMode.CanResize;
         ApplyBlur();
         Render();
         SetTools(!prefs.AutoHide || Bar.IsMouseOver);
@@ -248,14 +247,7 @@ public partial class MainWindow : Window
 
     private void DragHeader(object sender, MouseButtonEventArgs e)
     {
-        if ((!prefs.Locked || originalBounds.HasValue) && e.LeftButton == MouseButtonState.Pressed) DragMove();
-    }
-
-    private void LockClick(object? sender, RoutedEventArgs? args)
-    {
-        prefs.Locked = !prefs.Locked;
-        ApplySettings();
-        DelaySettings();
+        if (originalBounds.HasValue && e.LeftButton == MouseButtonState.Pressed) DragMove();
     }
 
     private void GoToday(object? sender, RoutedEventArgs? e) => Navigate(Dates.Today);

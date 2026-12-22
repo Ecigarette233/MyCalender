@@ -118,6 +118,7 @@ internal static class Storage
             if (a.Version > Agenda.CurrentVersion) throw new InvalidDataException("请使用新版MyCalender打开此文件。");
             if (a.Tasks == null || a.Notes == null || a.Tints == null ||
                 a.Notes.Any(n=>n==null || n.Text==null || n.Id==Guid.Empty || n.CheckedLines==null ||
+                    n.Width is <StickyNote.MinWidth or >1000000 || n.Height is <StickyNote.MinHeight or >1000000 ||
                     Math.Abs(n.Left??0)>1000000 || Math.Abs(n.Top??0)>1000000) ||
                 a.Notes.Select(n=>n.Id).Distinct().Count()!=a.Notes.Count ||
                 a.Tasks.Any(t => t == null || t.Id==Guid.Empty || t.Date == default || string.IsNullOrWhiteSpace(t.Title) ||
@@ -157,9 +158,10 @@ internal static class Storage
                 s.Size is < 8 or > 48 || s.DaySize is < 8 or > 48 || s.Shade is < 0 or > 100 ||
                 s.Past is < 0 or > 7 || s.Bullet is < 0 or > 2 || s.Gap is < 0 or > 10 ||
                 s.Spacing is < 0 or > 12 || s.NoteSize is < 8 or > 48 || s.NoteShade is < 0 or > 100 ||
+                s.GoalSize is <20 or >56 || s.GoalShade is <5 or >100 ||
                 s.TodayBorder is <1 or >4 || string.IsNullOrWhiteSpace(s.Font))
                 throw new JsonException("设置文件无效。");
-            foreach (var color in new[]{s.Text,s.Background,s.Highlight,s.NoteColor}) ValidateColor(color);
+            foreach (var color in new[]{s.Text,s.Background,s.Highlight,s.NoteColor,s.GoalColor}) ValidateColor(color);
         }
         return result;
     }

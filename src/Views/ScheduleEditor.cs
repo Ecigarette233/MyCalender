@@ -14,7 +14,7 @@ public partial class MainWindow
         SelectedIndex=Math.Max(0,Array.IndexOf(Leads,minutes))
     };
 
-    private static void ScheduleEditor(Window parent,Draft draft,DateTime day)
+    private void ScheduleEditor(Window parent,Draft draft,DateTime day)
     {
         var item = draft.Item;
         var window = Sheet(parent,"时间与重复",338,445);
@@ -55,7 +55,8 @@ public partial class MainWindow
             var rule=(Repeat)repeat.SelectedIndex;
             if (rule == Repeat.None && item.Repeat!=Repeat.None) item=item with { Date=day,Completed=[],Skipped=[] };
             draft.Item=item with { Time=at,Lead=Leads[lead.SelectedIndex],Repeat=rule,Done=rule==Repeat.None && item.Done,
-                Until=rule==Repeat.None ? null : end,Countdown=note.IsChecked==true };
+                Until=rule==Repeat.None ? null : end,Countdown=note.IsChecked==true,
+                Card=note.IsChecked!=true ? null : item.Countdown ? item.Card : DefaultCard() };
             window.Close();
         });
         save.Margin=new Thickness(0,12,0,0);

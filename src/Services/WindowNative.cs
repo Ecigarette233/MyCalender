@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Interop;
 
 namespace MyCalender;
@@ -90,7 +92,7 @@ public partial class MainWindow
     private nint ResizeHitTest(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
     {
         const int wmNcHitTest = 0x84;
-        if (message != wmNcHitTest || (prefs.Locked && !originalBounds.HasValue) || WindowState != WindowState.Normal) return 0;
+        if (message != wmNcHitTest || !originalBounds.HasValue || WindowState != WindowState.Normal) return 0;
         return ResizeEdge(this,lParam,ref handled);
     }
 
@@ -114,10 +116,70 @@ public partial class MainWindow
         return hit;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ScreenRect
+    {
+        public int Left,Top,Right,Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(nint hwnd,out ScreenRect rect);
+
+    // WM_MOVING supplies physical screen coordinates, even across monitors.
+    private static void WidgetEdges(Window sheet,Func<IEnumerable<Window>> neighbors,Func<bool> snap,Action finished)
+    {
+        DesktopLayer(sheet);
+        var source=HwndSource.FromHwnd(new WindowInteropHelper(sheet).Handle);
+        source?.AddHook((nint hwnd,int message,nint wp,nint lp,ref bool handled)=>{
+            const int hitTest=0x84,moving=0x216,exitSizeMove=0x232;
+            if(sheet.ResizeMode==ResizeMode.NoResize) return IntPtr.Zero;
+            if(message==hitTest) return ResizeEdge(sheet,lp,ref handled);
+            if(message==exitSizeMove) sheet.Dispatcher.InvokeAsync(finished);
+            if(message!=moving || !snap() || (Keyboard.Modifiers & ModifierKeys.Shift)!=0) return IntPtr.Zero;
+            var rect=Marshal.PtrToStructure<ScreenRect>(lp);
+            if(!SnapEdges(sheet,ref rect,neighbors())) return IntPtr.Zero;
+            Marshal.StructureToPtr(rect,lp,false);
+            handled=true;
+            return new IntPtr(1);
+        });
+    }
+
+    private static bool SnapEdges(Window sheet,ref ScreenRect rect,IEnumerable<Window> neighbors)
+    {
+        double scale=System.Windows.Media.VisualTreeHelper.GetDpi(sheet).DpiScaleX;
+        int gap=(int)Math.Round(8*scale),limit=(int)Math.Round(12*scale);
+        int dx=limit+1,dy=limit+1;
+        static void Near(ref int best,int delta)
+        {
+            if(Math.Abs(delta)<Math.Abs(best)) best=delta;
+        }
+        foreach(var other in neighbors)
+        {
+            if(other==sheet || !other.IsVisible ||
+                !GetWindowRect(new WindowInteropHelper(other).Handle,out var target)) continue;
+            if(rect.Left>target.Right+gap+limit || rect.Right<target.Left-gap-limit ||
+               rect.Top>target.Bottom+gap+limit || rect.Bottom<target.Top-gap-limit) continue;
+            Near(ref dx,target.Left-rect.Left);
+            Near(ref dx,target.Right-rect.Right);
+            Near(ref dx,target.Right+gap-rect.Left);
+            Near(ref dx,target.Left-gap-rect.Right);
+            Near(ref dy,target.Top-rect.Top);
+            Near(ref dy,target.Bottom-rect.Bottom);
+            Near(ref dy,target.Bottom+gap-rect.Top);
+            Near(ref dy,target.Top-gap-rect.Bottom);
+        }
+        if(dx>limit) dx=0;
+        if(dy>limit) dy=0;
+        rect.Left+=dx; rect.Right+=dx;
+        rect.Top+=dy; rect.Bottom+=dy;
+        return dx!=0 || dy!=0;
+    }
+
     private Rect? originalBounds;
 
     private void AdjustBounds()
     {
+        if (originalBounds.HasValue) return;
         originalBounds = new Rect(Left, Top, ActualWidth, ActualHeight);
         ResizeMode = ResizeMode.CanResize;
         Adjust.Visibility = Visibility.Visible;
@@ -146,7 +208,7 @@ public partial class MainWindow
         SetTools(!prefs.AutoHide || Bar.IsMouseOver);
         Bar.IsEnabled = true;
         Days.IsEnabled = true;
-        ResizeMode = prefs.Locked ? ResizeMode.NoResize : ResizeMode.CanResize;
+        ResizeMode = ResizeMode.NoResize;
         RememberBounds();
     }
 }

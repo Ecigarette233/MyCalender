@@ -265,12 +265,18 @@ public partial class MainWindow
         // Windows can cap the requested window size on smaller CI desktops.
         var originalSize=RenderSize;
         double width=cells[day].ActualWidth;
+        Check(ResizeMode==ResizeMode.NoResize,"calendar locked on startup");
         AdjustBounds();
+        Check(ResizeMode==ResizeMode.CanResize,"resize only in adjustment mode");
         Width=Math.Max(MinWidth,originalSize.Width*0.75);
         Height=Math.Max(MinHeight,originalSize.Height*0.75);
         CheckGrid();
         Check(cells[day].ActualWidth<width && ActualHeight<originalSize.Height,"resizing");
         CancelBounds(this,new RoutedEventArgs());
+        Check(ResizeMode==ResizeMode.NoResize,"cancel locks calendar");
+        AdjustBounds();
+        AcceptBounds(this,new RoutedEventArgs());
+        Check(ResizeMode==ResizeMode.NoResize,"confirm locks calendar");
         CheckGrid();
         Check(Math.Abs(ActualWidth-originalSize.Width)<2 && Math.Abs(ActualHeight-originalSize.Height)<2,
             $"restore size (expected {originalSize}, actual {RenderSize})");
@@ -424,17 +430,18 @@ public partial class MainWindow
                 Snapshot(settings,"cell-options");
                 Click(settings,"日历");
                 Click(settings,"外观与布局");
-                Check(Has("字体") && Has("今日边框") && Has("锁定日历位置和大小"),"calendar appearance settings");
+                Check(Has("字体") && Has("今日边框") && Has("调整位置和大小") && !Has("锁定日历位置和大小"),"calendar appearance settings");
                 Snapshot(settings,"appearance");
                 Click(settings,"便签");
-                Check(Has("显示便签") && Has("便签管理"),"note settings");
+                Check(Has("显示便签") && Has("管理便签") && Has("拖动时自动吸附"),"note settings");
                 Click(settings,"倒数日");
-                Check(Has("卡片管理") && Has("新建倒数日"),"countdown settings");
+                Check(Has("显示倒数日") && Has("管理倒数日") && Has("拖动时自动吸附"),"countdown settings");
                 Click(settings,"通用");
                 Check(Has("本机提醒") && Has("启动软件时检查 GitHub 更新") && Has("导出存档") && Has("导入存档"),"general settings");
                 Snapshot(settings,"general");
                 Click(settings,"关于");
-                Check(Has("检查更新") && Has("使用帮助"),"version and help");
+                Check(Has("检查更新") && Has("使用帮助") && Has("任务编辑") && Has("日历操作") &&
+                    Has("Ctrl+Enter") && Has("开源许可"),"version and help");
                 Snapshot(settings,"updates");
                 Click(settings,"日历");
                 Click(settings,"视图与日期");
@@ -445,6 +452,9 @@ public partial class MainWindow
             finally { settings.Close(); }
         },DispatcherPriority.ApplicationIdle);
         Preferences();
+        Preferences();
+        Check(OwnedWindows.Cast<Window>().Count(w=>w.IsVisible)==1 && IsEnabled,"single modeless settings window");
+        settingsCheck.Wait();
         Check(settingsCheck.Task.IsCompleted,"settings actions ran");
         settingsCheck.Task.GetAwaiter().GetResult();
         Check(agenda.Tasks.Count==2,"settings");
@@ -468,10 +478,16 @@ public partial class MainWindow
         searchCheck.Task.GetAwaiter().GetResult();
         initial=cells.ToDictionary(p=>p.Key,p=>p.Value.Child);
         File.WriteAllText(sample,"""{"Version":2,"Tasks":[],"Note":"旧便签"}""");
-        Check(Storage.Parse<Agenda>(sample).Notes.Single().Text=="旧便签","legacy note");
+        Check(Storage.Parse<Agenda>(sample).Notes.Single() is { Text:"旧便签",Width:218,Height:322 },"legacy note");
         NewNote();
         var first=agenda.Notes.Single().Id;
         var sticky=noteViews[first];
+        sticky.Sheet.Width=282;
+        sticky.Sheet.Height=208;
+        sticky.Sheet.UpdateLayout();
+        FinishMove(sticky.Sheet);
+        Check(SaveNote() && Storage.Parse<Agenda>(Storage.Items).Notes[0] is { Width:282, Height:208 },
+            "note resize persisted after native move");
         Snapshot(sticky.Sheet,"empty-note");
         Check(Controls<TextBlock>(sticky.Sheet).Any(t=>t.Text=="双击这里开始编辑。") &&
             sticky.Body.Text=="","note placeholder");
@@ -507,10 +523,12 @@ public partial class MainWindow
         Check(ChangeNote(first,false,locked:true) && agenda.Notes[0].Left!=null,"lock note position");
         ChangeNote(first,true);
         ChangeNote(first,false);
+        Check(noteViews[first].Sheet is { ResizeMode:ResizeMode.NoResize,Width:282,Height:208 },"reopen locked note size");
         Check(noteViews[first].Sheet.Topmost && agenda.Notes[0].Locked && noteViews[first].Body.CheckedLines.SequenceEqual(new[]{1}),
             "reopen pinned checklist");
         NewNote();
         var second=agenda.Notes.Last().Id;
+        TestSnap(noteViews[second].Sheet,noteViews[first].Sheet,v=>prefs.NoteSnap=v);
         noteViews[second].Body.EditLast();
         noteViews[second].Sheet.UpdateLayout();
         Controls<TextBox>(noteViews[second].Body).Single().Text="第二张";
@@ -521,7 +539,7 @@ public partial class MainWindow
         Check(noteViews.Count==1 && agenda.Notes.Last().Hidden,"hide note");
         var manageCheck=Dispatcher.InvokeAsync(()=>
         {
-            var manager=OwnedWindows.Cast<Window>().Single(w=>w.Title=="便签管理");
+            var manager=OwnedWindows.Cast<Window>().Single(w=>w.Title=="管理便签");
             Snapshot(manager,"notes");
             Click(manager,"显示");
         },DispatcherPriority.ApplicationIdle);
@@ -563,6 +581,31 @@ public partial class MainWindow
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern nint GetWindow(nint hwnd,int command);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="SendMessageW")]
+    private static extern nint SendRect(nint hwnd,int message,nint wp,ref ScreenRect rect);
+
+    private static void FinishMove(Window sheet)
+    {
+        var rect=new ScreenRect();
+        SendRect(new System.Windows.Interop.WindowInteropHelper(sheet).Handle,0x232,0,ref rect);
+        sheet.Dispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);
+    }
+
+    private static void TestSnap(Window sheet,Window neighbor,Action<bool> enable)
+    {
+        var hwnd=new System.Windows.Interop.WindowInteropHelper(sheet).Handle;
+        GetWindowRect(new System.Windows.Interop.WindowInteropHelper(neighbor).Handle,out var target);
+        int gap=(int)Math.Round(VisualTreeHelper.GetDpi(sheet).DpiScaleX*8);
+        var rect=new ScreenRect { Left=target.Left+5,Right=target.Right+5,
+            Top=target.Bottom+gap+3,Bottom=target.Bottom+gap+203 };
+        enable(false);
+        SendRect(hwnd,0x216,0,ref rect);
+        Check(rect.Left==target.Left+5 && rect.Top==target.Bottom+gap+3,"snap disabled");
+        enable(true);
+        SendRect(hwnd,0x216,0,ref rect);
+        Check(rect.Left==target.Left && rect.Top==target.Bottom+gap && rect.Bottom-rect.Top==200,"live card snap");
+    }
 
     private void CheckDesktopLayer()
     {
@@ -612,6 +655,7 @@ public partial class MainWindow
                 finally { if(w.IsVisible) w.Close(); }
             },DispatcherPriority.ApplicationIdle);
             show();
+            action.Wait();
             action.Task.GetAwaiter().GetResult();
         }
         Dialog(()=>ShowUpdate(this,new Version(1,3,0),true),w=>{
@@ -668,9 +712,40 @@ public partial class MainWindow
         Check(loaded.Version==4 && loaded.Templates.Single().Fields[1]=="座位号" && loaded.Goals.Single()==goal,"v4 portable templates and countdowns");
         Dialog(()=>Preferences(SettingsPage.Goals),w=>{
             Snapshot(w,"countdown-settings");
+            Check(!Controls<TextBlock>(w).Any(t=>t.Text.Contains(goal.Title)),"preferences separate from goal list");
+        });
+        Dialog(ManageGoals,w=>{
+            w.UpdateLayout();
             var labels=Controls<TextBlock>(w).Select(t=>t.Text).ToList();
             Check(Goals().All(g=>labels.Any(t=>t.EndsWith(g.Title))),"manager shows task and standalone cards");
         });
+        var originalFile=File.ReadAllText(Storage.Items);
+        Dialog(()=>EditGoal(goal),w=>{
+            var sliders=Controls<Slider>(w).ToArray();
+            sliders[1].Value=32;
+            sliders[0].Value=41;
+            Snapshot(w,"goal-preview");
+            Check(Controls<Grid>(w).Any(g=>Math.Abs((g.Background?.Opacity??0)-.41)<.001),"embedded card opacity");
+            var remove=Controls<Button>(w).Single(b=>b.Content as string=="移除倒数日");
+            var save=Controls<Button>(w).Single(b=>b.Content as string=="保存");
+            Check(remove.RenderSize==save.RenderSize && save.Width==96,"equal editor actions");
+            Check(Math.Abs(card.Background.Opacity-.41)<.001 && File.ReadAllText(Storage.Items)==originalFile,
+                "live countdown preview without writes");
+        });
+        Check(Math.Abs(card.Background.Opacity-goal.Style.Shade/100d)<.001 &&
+            File.ReadAllText(Storage.Items)==originalFile,"cancel restores countdown");
+        Dialog(()=>EditGoal(goal),w=>{
+            Controls<Slider>(w).First().Value=53;
+            Click(w,"保存");
+        });
+        goal=agenda.Goals.Single();
+        Check(goal.Style.Shade==53 && Storage.Parse<Agenda>(Storage.Items).Goals.Single().Style.Shade==53,
+            "countdown preview saved");
+        prefs.ShowGoals=false;
+        UpdateGoals();
+        Check(goalViews.Count==0 && !agenda.Goals.Single().Style.Hidden,"global visibility preserves per-card state");
+        RevealGoals();
+        Check(goalViews.Count==2,"restore countdowns");
         privateMode=true;
         ApplySettings();
         Check(goalViews.Count==0,"privacy hides cards");
@@ -680,7 +755,7 @@ public partial class MainWindow
                 !Controls<Button>(w).Any(b=>b.Content as string=="新建倒数日"),"privacy hides card manager");
             Click(w,"便签");
             w.UpdateLayout();
-            Check(!Controls<Button>(w).Single(b=>b.Content as string=="便签管理").IsEnabled,"privacy disables note manager");
+            Check(!Controls<Button>(w).Single(b=>b.Content as string=="管理便签").IsEnabled,"privacy disables note manager");
         });
         Check(!MainMenu(MenuButton,new RoutedEventArgs()).Items.OfType<MenuItem>()
             .Single(m=>m.InputGestureText=="Ctrl+F").IsEnabled,"privacy disables content search");
@@ -690,22 +765,16 @@ public partial class MainWindow
             !goalViews.ContainsKey(goal.Id),"hide one card");
         Check(SaveGoal(goal) && agenda.Goals.Single().Style==goal.Style,"reveal preserves locked position");
         var lockedCard=goalViews[goal.Id];
-        RememberCard(lockedCard,true);
+        RememberCard(lockedCard);
         Check(lockedCard.ResizeMode==ResizeMode.NoResize && agenda.Goals.Single().Style==goal.Style,"card lock");
         SaveGoal(goal with { Style=goal.Style with { Locked=false } });
         var resized=goalViews[goal.Id];
         var neighbor=goalViews.Single(p=>p.Key!=goal.Id).Value;
-        resized.Left=neighbor.Left+5;
-        resized.Top=neighbor.Top+neighbor.ActualHeight+11;
-        RememberCard(resized,true);
-        Check(Math.Abs(resized.Left-neighbor.Left)<1 && Math.Abs(resized.Top-neighbor.Top-neighbor.ActualHeight-8)<1,"snap cards");
-        resized.Left=neighbor.Left+5;
-        RememberCard(resized,false);
-        Check(Math.Abs(resized.Left-neighbor.Left-5)<1,"bypass snap");
+        TestSnap(resized,neighbor,v=>prefs.GoalSnap=v);
         resized.Width=354;
         resized.Height=108;
         resized.UpdateLayout();
-        RememberCard(resized,false);
+        FinishMove(resized);
         var saved=Storage.Parse<Agenda>(Storage.Items).Goals.Single().Style;
         Check(Math.Abs(saved.Width-354)<1 && Math.Abs(saved.Height-108)<1,"resize persists");
         Snapshot(resized,"goal-wide");

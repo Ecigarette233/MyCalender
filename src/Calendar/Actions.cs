@@ -123,7 +123,8 @@ public partial class MainWindow
     {
         var menu=new ContextMenu();
         MenuItem(menu,"编辑",()=>Edit(day,cell,task.Id));
-        MenuItem(menu,task.Countdown ? "取消倒数日" : "设为倒数日",()=>Replace(task,task with { Countdown=!task.Countdown,Card=null }));
+        MenuItem(menu,task.Countdown ? "取消倒数日" : "设为倒数日",()=>Replace(task,task with {
+            Countdown=!task.Countdown,Card=task.Countdown ? null : DefaultCard() }));
         MenuItem(menu,task.Finished(day) ? "取消完成" : "标为完成",()=>Replace(task,task.Toggle(day)));
         MenuItem(menu,"复制任务",()=>copied=task.Single(day,day));
         MenuItem(menu,"移到明天",()=>Move(task,day,day.AddDays(1),null));

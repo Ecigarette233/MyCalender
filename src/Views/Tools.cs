@@ -40,7 +40,6 @@ public partial class MainWindow
         Command("\uE7A6","重做",Redo,future.Count>0,"Ctrl+Y");
         menu.Items.Add(new Separator());
         Command("\uE7C2","调整位置和大小",AdjustBounds);
-        Command(prefs.Locked ? "\uE785" : "\uE72E",prefs.Locked ? "解锁位置" : "锁定位置",()=>LockClick(null,null));
         Command(privateMode ? "\uE890" : "\uED1A",privateMode ? "显示日历内容" : "隐藏日历内容",
             ()=>{if(!SaveNote())return;privateMode=!privateMode;ApplySettings();});
         menu.Items.Add(new Separator());

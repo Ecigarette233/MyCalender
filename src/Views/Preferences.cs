@@ -12,9 +12,11 @@ namespace MyCalender;
 public partial class MainWindow
 {
     private enum SettingsPage { Calendar, Cells, Notes, Goals, General, About }
+    private Action<SettingsPage>? showSettings;
 
     private void Preferences(SettingsPage page = SettingsPage.Calendar)
     {
+        if(showSettings!=null) { showSettings(page); return; }
         var window = Sheet(this,"MyCalender 设置",782,610);
         var frame = Frame(window,window.Title);
         var sidebar = new DockPanel { Width=146, Margin=new Thickness(0,0,20,0) };
@@ -156,9 +158,9 @@ public partial class MainWindow
             Line(name,swatch);
         }
 
-        void OpacityField(int value, Action<int> change)
+        void OpacityField(int value, Action<int> change,int minimum=0)
         {
-            var slider = new Slider { Minimum=0,Maximum=100,Value=value,Width=175, IsSnapToTickEnabled=true,
+            var slider = new Slider { Minimum=minimum,Maximum=100,Value=value,Width=175, IsSnapToTickEnabled=true,
                 TickFrequency=1,AutoToolTipPlacement=System.Windows.Controls.Primitives.AutoToolTipPlacement.TopLeft };
             slider.ValueChanged+=(_,_)=>{change((int)slider.Value);Apply();};
             Line("背景不透明度",slider);
@@ -288,7 +290,6 @@ public partial class MainWindow
             Flag("毛玻璃（取决于系统支持）",prefs.Blur,v=>prefs.Blur=v);
             Flag("阴影",prefs.Shadow,v=>prefs.Shadow=v);
             Flag("自动隐藏工具栏",prefs.AutoHide,v=>prefs.AutoHide=v);
-            Flag("锁定日历位置和大小",prefs.Locked,v=>prefs.Locked=v);
             Line("窗口",Button("调整位置和大小",()=>{window.Close(); AdjustBounds();}));
         }
 
@@ -303,28 +304,33 @@ public partial class MainWindow
             Number("字号",10,30,prefs.NoteSize,v=>prefs.NoteSize=v);
             ColorField("底色",prefs.NoteColor,v=>prefs.NoteColor=v);
             OpacityField(prefs.NoteShade,v=>prefs.NoteShade=v);
-            var manage=Button("便签管理",()=>{window.Close();ManageNotes();});
-            manage.IsEnabled=!privateMode;
-            Line("桌面便签",manage);
-            Describe("外观设置对所有便签生效。置顶、锁定和隐藏可在每张便签上单独设置。");
+            Describe("外观应用于所有便签。每张便签可单独调整大小、置顶或隐藏。");
+            Section("位置与大小");
+            Flag("拖动时自动吸附",prefs.NoteSnap,v=>prefs.NoteSnap=v);
+            Flag("锁定新便签的位置和大小",prefs.NoteLocked,v=>prefs.NoteLocked=v);
+            Manager("便签",ManageNotes);
         }
 
         void GoalOptions()
         {
-            Section("卡片管理");
-            if (privateMode)
-            {
-                Describe("请先在主菜单中显示日历内容，再管理倒数日。");
-                return;
-            }
-            void EditCard(Goal? goal)
-            {
-                EditGoal(goal,window);
-                Open(page);
-            }
-            Line("桌面卡片",Button("新建倒数日",()=>EditCard(null)));
-            Describe("点击卡片名称可编辑倒数日。每张卡片独立保存外观、位置和大小。");
-            body.Children.Add(GoalList(EditCard));
+            Section("显示与外观");
+            Flag("显示倒数日",prefs.ShowGoals,v=>prefs.ShowGoals=v);
+            Number("数字字号",20,56,prefs.GoalSize,v=>prefs.GoalSize=v);
+            ColorField("底色",prefs.GoalColor,v=>prefs.GoalColor=v);
+            OpacityField(prefs.GoalShade,v=>prefs.GoalShade=v,5);
+            Describe("外观仅用于新倒数日。双击已有卡片可单独调整外观。");
+            Section("位置与大小");
+            Flag("拖动时自动吸附",prefs.GoalSnap,v=>prefs.GoalSnap=v);
+            Flag("锁定新倒数日的位置和大小",prefs.GoalLocked,v=>prefs.GoalLocked=v);
+            Manager("倒数日",ManageGoals);
+        }
+
+        void Manager(string name,Action manage)
+        {
+            var button=Button("管理"+name,()=>{window.Close();manage();});
+            button.IsEnabled=!privateMode;
+            Line("桌面"+name,button);
+            if(privateMode) Describe("请先在主菜单中显示日历内容。");
         }
 
         void GeneralOptions()
@@ -350,9 +356,42 @@ public partial class MainWindow
             Line("MyCalender   "+Updates.Tag(Updates.Current),Button("检查更新",()=>CheckForUpdates(window)));
             Describe(Updates.Installed ? "仅检查正式版。点击「立即更新」后自动下载、校验并重启，保留原数据目录。" : "开发版仅提供 GitHub 下载链接。安装版可一键更新。");
             Section("使用帮助");
-            Describe("双击日期编辑任务，回车新增一行，Ctrl+B 切换粗体，Ctrl+Enter 保存，Esc 取消。拖动任务可改期，右键查看更多操作。");
-            Describe("Ctrl+F 搜索   ·   Ctrl+Z 撤销   ·   Ctrl+Y 重做\nPage Up / Page Down 翻页   ·   Home 回到今天");
-            Describe("MIT 许可   ·   节假日数据来自 NateScarlet / holiday-cn，按年份缓存。提醒需要程序运行并允许 Windows 通知。");
+            var guide=new UniformGrid { Rows=1,Columns=2 };
+            body.Children.Add(guide);
+            void Group(string name,params (string action,string key)[] entries)
+            {
+                var column=new StackPanel { Margin=new Thickness(12,9,12,0) };
+                guide.Children.Add(column);
+                column.Children.Add(Label(name,13,Accent));
+                foreach(var (action,key) in entries)
+                {
+                    var row=new DockPanel { MinHeight=28 };
+                    var shortcut=Label(key,12.5,Muted);
+                    DockPanel.SetDock(shortcut,Dock.Right);
+                    row.Children.Add(shortcut);
+                    row.Children.Add(Label(action));
+                    column.Children.Add(row);
+                }
+            }
+            Group("任务编辑",("编辑任务","双击日期或任务"),("更改日期","拖动任务"),("更多操作","右键任务"),
+                ("新增一行","Enter"),("切换粗体","Ctrl+B"),("保存","Ctrl+Enter"),("取消编辑","Esc 或点击桌面"));
+            Group("日历操作",("编辑今天的任务","Ctrl+N"),("搜索","Ctrl+F"),("撤销","Ctrl+Z"),("重做","Ctrl+Y"),
+                ("上一页 / 下一页","Page Up / Page Down"),("回到今天","Home"),("暂停卡片吸附","按住 Shift 拖动"));
+            Section("提醒与许可");
+            void Detail(string label,string text)
+            {
+                var row=new DockPanel { Margin=new Thickness(12,8,8,0) };
+                var caption=Label(label,12.5);
+                caption.Width=74;
+                row.Children.Add(caption);
+                var value=Label(text,12.5,Muted);
+                value.TextWrapping=TextWrapping.Wrap;
+                row.Children.Add(value);
+                body.Children.Add(row);
+            }
+            Detail("本机提醒","保持程序运行并允许 Windows 通知。隐藏日历内容时暂停提醒。");
+            Detail("节假日数据","来自 NateScarlet / holiday-cn，按年份缓存。");
+            Detail("开源许可","MIT");
         }
 
         void Page(SettingsPage target,string title,string symbol)
@@ -386,6 +425,13 @@ public partial class MainWindow
         sidebar.Children.Add(new ScrollViewer { Content=nav, VerticalScrollBarVisibility=ScrollBarVisibility.Auto });
         Open(page);
         window.PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Escape)window.Close();};
-        window.ShowDialog();
+        // Keep a single modeless settings window. Other desktop actions can change these flags.
+        showSettings=target=>{Open(target);window.Activate();};
+        window.Closed+=(_,_)=>showSettings=null;
+        (int,bool,bool,bool) State() => (prefs.View,prefs.Notes,prefs.ShowGoals,privateMode);
+        var previous=State();
+        window.Deactivated+=(_,_)=>previous=State();
+        window.Activated+=(_,_)=>{if(previous!=State()) Open(page);};
+        window.Show();
     }
 }

@@ -21,7 +21,7 @@ internal static class UI
     public static readonly Brush Muted = Paint("#B0B4C0");
     public static readonly Brush Panel = Paint("#2B2C30");
     public static readonly Brush Primary = Paint("#14698E");
-    public static readonly string[] Palette = ["#FFFFFF","#FF9085","#FFB971","#8CE5CF","#B8D6FF","#FFE176","#E6BDFF","#FFB8DB"];
+    public static readonly string[] Palette = ["#FFFFFF","#FF655D","#FFB971","#8CE5CF","#B8D6FF","#FFE176","#E6BDFF","#FFB8DB"];
 
     public static TextBlock Label(string text, double size = 13, Brush? brush = null) => new()
     {

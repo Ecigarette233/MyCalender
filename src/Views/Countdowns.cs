@@ -5,7 +5,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
-using System.Windows.Interop;
 using System.Windows.Media;
 using static MyCalender.UI;
 
@@ -20,6 +19,7 @@ public partial class MainWindow
         var menu=new ContextMenu { PlacementTarget=(FrameworkElement)sender,Placement=PlacementMode.Bottom };
         MenuItem(menu,"新建倒数日",()=>EditGoal(null),!privateMode);
         MenuItem(menu,"管理倒数日",ManageGoals,!privateMode);
+        MenuItem(menu,"倒数日设置",()=>Preferences(SettingsPage.Goals));
         menu.IsOpen=true;
     }
 
@@ -80,7 +80,7 @@ public partial class MainWindow
     private void UpdateGoals()
     {
         if(closing || !IsLoaded) return;
-        var visible=privateMode ? Array.Empty<Goal>() :
+        var visible=privateMode || !prefs.ShowGoals ? Array.Empty<Goal>() :
             Goals().Where(g=>!g.Style.Hidden).OrderBy(g=>g.Date).ToArray();
         foreach(var id in goalViews.Keys.Except(visible.Select(g=>g.Id)).ToArray())
         {
@@ -94,21 +94,10 @@ public partial class MainWindow
             if(!goalViews.TryGetValue(goal.Id,out var sheet))
             {
                 sheet=Sheet(this,"目标倒数日",goal.Style.Width,goal.Style.Height);
-                sheet.SourceInitialized+=(_,_)=>DesktopLayer(sheet);
                 sheet.MinWidth=CardStyle.MinWidth;
                 sheet.MinHeight=CardStyle.MinHeight;
-                sheet.SourceInitialized+=(_,_)=>HwndSource.FromHwnd(new WindowInteropHelper(sheet).Handle)?.AddHook(
-                    (nint hwnd,int message,nint wp,nint lp,ref bool handled)=>{
-                        if(sheet.Tag is not Goal current || current.Style.Locked) return IntPtr.Zero;
-                        if(message==0x84) return ResizeEdge(sheet,lp,ref handled);
-                        // WM_EXITSIZEMOVE fires once after native resize or DragMove.
-                        if(message==0x232)
-                        {
-                            bool snap=(Keyboard.Modifiers & ModifierKeys.Shift)==0;
-                            Dispatcher.InvokeAsync(()=>RememberCard(sheet,snap));
-                        }
-                        return IntPtr.Zero;
-                    });
+                sheet.SourceInitialized+=(_,_)=>WidgetEdges(sheet,()=>goalViews.Values,
+                    ()=>prefs.GoalSnap,()=>RememberCard(sheet));
                 sheet.WindowStartupLocation=WindowStartupLocation.Manual;
                 sheet.ShowActivated=false;
                 sheet.BorderThickness=new Thickness(0);
@@ -135,49 +124,22 @@ public partial class MainWindow
         }
     }
 
-    private void RememberCard(Window sheet,bool snap)
+    private void RememberCard(Window sheet)
     {
         if(closing || !sheet.IsVisible || sheet.Tag is not Goal goal || goal.Style.Locked) return;
         var style=goal.Style;
-        double x=sheet.Left,y=sheet.Top,w=sheet.ActualWidth,h=sheet.ActualHeight;
-        bool moved=Math.Abs(w-style.Width)<1 && Math.Abs(h-style.Height)<1;
-        if(snap && moved)
-        {
-            double dx=9,dy=9;
-            void NearEdge(ref double best,double candidate)
-            {
-                if(Math.Abs(candidate)<Math.Abs(best)) best=candidate;
-            }
-            foreach(var other in goalViews.Values)
-            {
-                if(other==sheet || !other.IsVisible) continue;
-                double right=other.Left+other.ActualWidth,bottom=other.Top+other.ActualHeight;
-                if(x>right+24 || y>bottom+24 || x+w<other.Left-24 || y+h<other.Top-24) continue;
-                NearEdge(ref dx,other.Left-x);
-                NearEdge(ref dx,right-x-w);
-                NearEdge(ref dy,other.Top-y);
-                NearEdge(ref dy,bottom-y-h);
-                NearEdge(ref dy,bottom+8-y);
-                NearEdge(ref dy,other.Top-8-y-h);
-                NearEdge(ref dx,right+8-x);
-                NearEdge(ref dx,other.Left-8-x-w);
-            }
-            if(dx!=9) x+=dx;
-            if(dy!=9) y+=dy;
-        }
-        var next=style with { Left=x,Top=y,Width=Math.Max(CardStyle.MinWidth,w),Height=Math.Max(CardStyle.MinHeight,h) };
+        var next=style with { Left=sheet.Left,Top=sheet.Top,Width=sheet.ActualWidth,Height=sheet.ActualHeight };
         if(next!=style && !SaveGoal(goal with {Style=next})) UpdateGoals();
     }
-
-    private void DrawGoal(Window sheet,Goal goal)
+    private void DrawGoal(ContentControl sheet,Goal goal)
     {
         var style=goal.Style;
         var background=Paint(style.Background,style.Shade/100.0);
         bool light=WidgetInk(background.Color)!=Brushes.White;
         var ink=light ? Paint("#162D38") : Brushes.White;
         var accent=light ? Paint("#096B63") : Paint("#A1F2DC");
-        sheet.Background=background;
-        var grid=new Grid { Background=Brushes.Transparent };
+        if(sheet is Window) sheet.Background=background;
+        var grid=new Grid { Background=sheet is Window ? Brushes.Transparent : background };
         sheet.Content=grid;
         var column=new ColumnDefinition();
         grid.ColumnDefinitions.Add(column);
@@ -210,7 +172,7 @@ public partial class MainWindow
             double scale=Clamp(Math.Min(width/280,height/86),.72,1.65);
             double pad=Clamp(width*.057,11,28);
             column.Width=new GridLength(Clamp(Math.Min(width*.36,height*1.36),72,width*.40));
-            count.FontSize=(days==0 ? 24 : style.Size)*scale;
+            count.FontSize=(days==0 ? style.Size*24.0/47 : style.Size)*scale;
             unit.FontSize=Math.Max(10,11.5*scale);
             line.Height=32*scale;
             info.Margin=new Thickness(pad,0,pad*.72,0);
@@ -219,13 +181,14 @@ public partial class MainWindow
             double available=width-column.Width.Value-info.Margin.Left-info.Margin.Right;
             date.Text=goal.Date.ToString(available<date.FontSize*10 ? "MM月dd日  ·  ddd" : "yyyy.MM.dd  ·  ddd",language);
             // Reserve the gear's column even while hidden so hover never reflows the title.
-            title.Margin=new Thickness(0,0,Math.Max(0,38-info.Margin.Right),0);
+            title.Margin=new Thickness(0,0,sheet is Window ? Math.Max(0,38-info.Margin.Right) : 0,0);
             title.FontSize=Math.Max(14,16*scale);
             title.LineHeight=Math.Ceiling(title.FontSize*1.35);
             title.MaxHeight=title.LineHeight*(height>=title.LineHeight*2+date.FontSize*1.5+date.Margin.Top+10 ? 2 : 1);
         }
         ArrangeCard(sheet.Width,sheet.Height);
         grid.SizeChanged+=(_,e)=>ArrangeCard(e.NewSize.Width,e.NewSize.Height);
+        if(sheet is not Window desktop) return;
         void Menu()
         {
             var menu=new ContextMenu();
@@ -257,15 +220,18 @@ public partial class MainWindow
         grid.MouseLeftButtonDown+=(_,e)=>{
             if(e.ClickCount==2) { EditGoal(goal); return; }
             if(style.Locked || e.LeftButton!=MouseButtonState.Pressed) return;
-            sheet.DragMove();
+            desktop.DragMove();
         };
     }
 
-    private void EditGoal(Goal? original,Window? owner=null)
+    private CardStyle DefaultCard() => new() { Background=prefs.GoalColor,Shade=prefs.GoalShade,
+        Size=prefs.GoalSize,Locked=prefs.GoalLocked };
+
+    private void EditGoal(Goal? original)
     {
-        var goal=original ?? new Goal(Guid.NewGuid(),focus,"",new CardStyle());
+        var goal=original ?? new Goal(Guid.NewGuid(),focus,"",DefaultCard());
         bool linked=agenda.Tasks.Any(t=>t.Id==goal.Id);
-        var window=Sheet(owner ?? this,original==null ? "新建倒数日" : "编辑倒数日",368,400);
+        var window=Sheet(this,original==null ? "新建倒数日" : "编辑倒数日",368,488);
         var frame=Frame(window,window.Title);
         var fields=new StackPanel();
         var title=new TextBox { Text=goal.Title,IsReadOnly=linked };
@@ -273,12 +239,39 @@ public partial class MainWindow
             DisplayDateEnd=new DateTime(2199,12,31) };
         var style=goal.Style;
         var color=new Button { Background=Paint(style.Background),Height=26 };
+        var shade=new Slider { Minimum=5,Maximum=100,Value=style.Shade,IsSnapToTickEnabled=true,AutoToolTipPlacement=AutoToolTipPlacement.TopLeft };
+        var size=new Slider { Minimum=20,Maximum=56,Value=style.Size,IsSnapToTickEnabled=true,AutoToolTipPlacement=AutoToolTipPlacement.TopLeft };
+        var sample=new ContentControl { Width=336,Height=86,IsHitTestVisible=false,
+            HorizontalContentAlignment=HorizontalAlignment.Stretch,VerticalContentAlignment=VerticalAlignment.Stretch };
+        fields.Children.Add(new Border { Child=sample,Margin=new Thickness(0,0,0,14),ClipToBounds=true,
+            Background=new LinearGradientBrush(Color.FromRgb(135,159,174),Color.FromRgb(52,78,99),25) });
+        void Preview()
+        {
+            style=style with { Shade=(int)shade.Value,Size=(int)size.Value };
+            var draft=goal with { Style=style,Title=title.Text.Trim().Length==0 ? "目标名称" : title.Text.Trim(),
+                Date=date.SelectedDate ?? goal.Date };
+            DrawGoal(sample,draft);
+            if(goalViews.TryGetValue(goal.Id,out var sheet)) DrawGoal(sheet,draft);
+        }
         color.Click+=(_,_)=>PickColor(style.Background,hex=>{
             style=style with { Background=hex };
             color.Background=Paint(hex);
+            Preview();
         });
-        var shade=new Slider { Minimum=5,Maximum=100,Value=style.Shade,IsSnapToTickEnabled=true,AutoToolTipPlacement=AutoToolTipPlacement.TopLeft };
-        var size=new Slider { Minimum=20,Maximum=56,Value=style.Size,IsSnapToTickEnabled=true,AutoToolTipPlacement=AutoToolTipPlacement.TopLeft };
+        shade.ValueChanged+=(_,_)=>{
+            style=style with { Shade=(int)shade.Value };
+            var brush=Paint(style.Background,style.Shade/100.0);
+            if(sample.Content is Grid grid) grid.Background=brush;
+            if(goalViews.TryGetValue(goal.Id,out var sheet)) sheet.Background=brush;
+        };
+        size.ValueChanged+=(_,_)=>Preview();
+        title.TextChanged+=(_,_)=>Preview();
+        date.SelectedDateChanged+=(_,_)=>Preview();
+        Preview();
+        // The window tag tracks committed data, including any changes made while editing.
+        window.Closed+=(_,_)=>{
+            if(goalViews.TryGetValue(goal.Id,out var sheet) && sheet.Tag is Goal current) DrawGoal(sheet,current);
+        };
         void Field(string caption,Control control)
         {
             var row=new DockPanel { Margin=new Thickness(0,0,0,10),MinHeight=32 };
@@ -301,21 +294,31 @@ public partial class MainWindow
         info.TextWrapping=TextWrapping.Wrap;
         info.Margin=new Thickness(0,12,0,0);
         fields.Children.Add(info);
-        var footer=new DockPanel { Margin=new Thickness(0,8,0,4) };
+        var footer=new DockPanel { LastChildFill=false,Margin=new Thickness(0,8,0,4) };
         var save=Button("保存",()=>{
             if (title.Text.Trim()=="" || date.SelectedDate==null)
             { info.Text="请填写目标名称和有效日期。";return; }
-            var next=style with { Shade=(int)shade.Value,Size=(int)size.Value,Locked=locked.IsChecked==true,Pinned=pin.IsChecked==true };
-            if (SaveGoal(goal with { Title=title.Text.Trim(),Date=date.SelectedDate.Value.Date,Style=next })) window.Close();
+            var next=style with { Locked=locked.IsChecked==true,Pinned=pin.IsChecked==true };
+            if (!SaveGoal(goal with { Title=title.Text.Trim(),Date=date.SelectedDate.Value.Date,Style=next })) return;
+            if(original==null) RevealGoals();
+            window.Close();
         });
+        save.Width=96;
+        save.Height=32;
         save.Background=Primary;
         DockPanel.SetDock(save,Dock.Right);
         footer.Children.Add(save);
         if(original!=null)
-            footer.Children.Add(Button("移除倒数日",()=>{
+        {
+            var remove=Button("移除倒数日",()=>{
                 if (MessageBox.Show(window,"移除这个倒数日？日历任务不会被删除。","MyCalender",MessageBoxButton.YesNo,
                     MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes && SaveGoal(goal,true)) window.Close();
-            }));
+            });
+            remove.Width=save.Width;
+            remove.Height=save.Height;
+            remove.Foreground=Paint("#F59B96");
+            footer.Children.Add(remove);
+        }
         DockPanel.SetDock(footer,Dock.Bottom);
         frame.Children.Add(footer);
         frame.Children.Add(new ScrollViewer { Content=fields,VerticalScrollBarVisibility=ScrollBarVisibility.Auto });
@@ -324,30 +327,40 @@ public partial class MainWindow
         window.ShowDialog();
     }
 
+    private void RevealGoals()
+    {
+        if(prefs.ShowGoals) return;
+        prefs.ShowGoals=true;
+        DelaySettings();
+        UpdateGoals();
+    }
+
     private void ManageGoals()
     {
         if(privateMode) return;
         var window=Sheet(this,"管理倒数日",412,366);
-        var list=GoalList(goal=>{window.Close();EditGoal(goal);});
-        Frame(window,window.Title).Children.Add(new ScrollViewer { Content=list,VerticalScrollBarVisibility=ScrollBarVisibility.Auto });
-        window.ShowDialog();
-    }
-
-    private StackPanel GoalList(Action<Goal> editGoal)
-    {
+        var frame=Frame(window,window.Title);
+        var add=Button("＋  新建倒数日",()=>{window.Close();EditGoal(null);});
+        add.Foreground=Accent;
+        DockPanel.SetDock(add,Dock.Bottom);
+        frame.Children.Add(add);
         var list=new StackPanel();
+        frame.Children.Add(new ScrollViewer { Content=list,VerticalScrollBarVisibility=ScrollBarVisibility.Auto });
         void Refresh()
         {
             list.Children.Clear();
             foreach(var goal in Goals().OrderBy(g=>g.Date))
             {
                 var line=new DockPanel { Background=UI.Panel,Margin=new Thickness(0,0,0,2) };
-                var toggle=Button(goal.Style.Hidden ? "显示" : "隐藏",()=>{
-                    if(SaveGoal(goal with { Style=goal.Style with { Hidden=!goal.Style.Hidden } })) Refresh();
+                var toggle=Button(goal.Style.Hidden || !prefs.ShowGoals ? "显示" : "隐藏",()=>{
+                    if((prefs.ShowGoals || goal.Style.Hidden) &&
+                       !SaveGoal(goal with { Style=goal.Style with { Hidden=!goal.Style.Hidden } })) return;
+                    RevealGoals();
+                    Refresh();
                 });
                 DockPanel.SetDock(toggle,Dock.Right);
                 line.Children.Add(toggle);
-                var edit=Button("",()=>editGoal(goal),"编辑或移除倒数日");
+                var edit=Button("",()=>{window.Close();EditGoal(goal);},"编辑或移除倒数日");
                 edit.HorizontalContentAlignment=HorizontalAlignment.Stretch;
                 edit.Content=Label($"{goal.Date:yyyy-MM-dd}    {goal.Title}");
                 line.Children.Add(edit);
@@ -356,6 +369,7 @@ public partial class MainWindow
             if(list.Children.Count==0) list.Children.Add(Label("暂无倒数日。也可以右键日历任务，选择「设为倒数日」。",12,Muted));
         }
         Refresh();
-        return list;
+        window.PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Escape)window.Close();};
+        window.ShowDialog();
     }
 }

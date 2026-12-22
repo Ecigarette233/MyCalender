@@ -161,7 +161,8 @@ public partial class MainWindow
                     var task=row.Read(prefix.Text.Trim(),common,Leads[lead.SelectedIndex]);
                     if (task==null) continue;
                     if (!seen.Add((task.Date,task.Time,task.Title))) throw new FormatException("相同日期和时间已有此任务");
-                    items.Add(task with { Bold=bold.IsChecked==true,Countdown=countdown.IsChecked==true });
+                    items.Add(task with { Bold=bold.IsChecked==true,Countdown=countdown.IsChecked==true,
+                        Card=countdown.IsChecked==true ? DefaultCard() : null });
                 }
                 catch (FormatException error)
                 {

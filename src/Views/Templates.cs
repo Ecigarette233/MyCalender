@@ -17,7 +17,8 @@ public partial class MainWindow
         if (privateMode) return;
         var menu=new ContextMenu();
         if (anchor!=null) { menu.PlacementTarget=anchor; menu.Placement=PlacementMode.Bottom; }
-        MenuItem(menu,"普通批量添加",()=>BatchEdit(day));
+        MenuItem(menu,"批量添加",()=>BatchEdit(day));
+        if (agenda.Templates.Count>0) menu.Items.Add(new Separator());
         foreach(var template in agenda.Templates)
             MenuItem(menu,template.Name,()=>BatchEdit(day,template));
         menu.Items.Add(new Separator());

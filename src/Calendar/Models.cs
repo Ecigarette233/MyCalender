@@ -12,7 +12,6 @@ internal sealed record Settings
     public double? Top { get; set; }
     public double? Width { get; set; }
     public double? Height { get; set; }
-    public bool Locked { get; set; }
     public int View { get; set; } = 1;
     public int Rows { get; set; } = 5;
     public int Past { get; set; } = 1;
@@ -50,6 +49,14 @@ internal sealed record Settings
     public string Highlight { get; set; } = "#B2F5DB";
     public int TodayBorder { get; set; } = 2;
     public bool Notes { get; set; }
+    public bool NoteSnap { get; set; } = true;
+    public bool NoteLocked { get; set; }
+    public bool ShowGoals { get; set; } = true;
+    public bool GoalSnap { get; set; } = true;
+    public bool GoalLocked { get; set; }
+    public int GoalSize { get; set; } = 47;
+    public int GoalShade { get; set; } = 84;
+    public string GoalColor { get; set; } = "#F9FCFC";
     public int NoteSize { get; set; } = 13;
     public int NoteShade { get; set; } = 84;
     public string NoteColor { get; set; } = "#273E48";
@@ -105,6 +112,9 @@ internal sealed record Todo(DateTime Date, string Title, int Color = 0, bool Don
 
 internal sealed record StickyNote
 {
+    public const double MinWidth=160, MinHeight=96;
+    public double Width { get; init; } = 218;
+    public double Height { get; init; } = 322;
     public Guid Id { get; init; } = Guid.NewGuid();
     public string Text { get; init; } = "";
     public int[] CheckedLines { get; init; } = [];

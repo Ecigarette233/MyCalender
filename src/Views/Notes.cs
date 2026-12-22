@@ -23,15 +23,15 @@ public partial class MainWindow
     {
         var menu=new ContextMenu { PlacementTarget=(FrameworkElement)sender,Placement=PlacementMode.Bottom };
         MenuItem(menu,"新建便签",NewNote,!privateMode);
+        MenuItem(menu,"管理便签",ManageNotes,!privateMode);
         MenuItem(menu,"便签设置",()=>Preferences(SettingsPage.Notes));
-        MenuItem(menu,"便签管理",ManageNotes,!privateMode);
         menu.IsOpen=true;
     }
 
     private void NewNote()
     {
         if(privateMode || !SaveNote()) return;
-        var note=new StickyNote();
+        var note=new StickyNote { Locked=prefs.NoteLocked };
         if(Commit(agenda with { Notes=[..agenda.Notes,note] })) RevealNote(note.Id);
     }
 
@@ -62,10 +62,14 @@ public partial class MainWindow
         pin.ToolTip=pinned ? "取消置顶" : "置顶便签";
     }
 
-    private NoteView CreateNote(Guid id)
+    private NoteView CreateNote(StickyNote note)
     {
-        var sheet=Sheet(this,"便签",218,322);
-        sheet.SourceInitialized+=(_,_)=>DesktopLayer(sheet);
+        var id=note.Id;
+        var sheet=Sheet(this,"便签",note.Width,note.Height);
+        sheet.MinWidth=StickyNote.MinWidth;
+        sheet.MinHeight=StickyNote.MinHeight;
+        sheet.SourceInitialized+=(_,_)=>WidgetEdges(sheet,()=>noteViews.Values.Select(v=>v.Sheet),
+            ()=>prefs.NoteSnap,Changed);
         sheet.WindowStartupLocation=WindowStartupLocation.Manual;
         sheet.ShowActivated=false;
         sheet.BorderThickness=new Thickness(0);
@@ -89,11 +93,11 @@ public partial class MainWindow
         gear.Click+=(_,_)=>{
             var menu=new ContextMenu { PlacementTarget=gear, Placement=PlacementMode.Bottom, HorizontalOffset=-124 };
             MenuItem(menu,"新建便签",NewNote);
+            MenuItem(menu,"管理便签",ManageNotes);
             MenuItem(menu,"便签设置",()=>Preferences(SettingsPage.Notes));
-            MenuItem(menu,"便签管理",ManageNotes);
             menu.Items.Add(new Separator());
             bool locked=agenda.Notes.First(n=>n.Id==id).Locked;
-            MenuItem(menu,locked ? "解锁位置" : "锁定位置",()=>ChangeNote(id,false,locked:!locked));
+            MenuItem(menu,locked ? "解锁位置和大小" : "锁定位置和大小",()=>ChangeNote(id,false,locked:!locked));
             MenuItem(menu,"隐藏这张便签",()=>ChangeNote(id,true));
             menu.IsOpen=true;
         };
@@ -126,7 +130,6 @@ public partial class MainWindow
             noteDelay.Stop();
             noteDelay.Start();
         }
-        sheet.LocationChanged+=(_,_)=>Changed();
         sheet.Closing+=(_,e)=>
         {
             if(closing || updatingNotes) return;
@@ -144,6 +147,7 @@ public partial class MainWindow
             if(!noteViews.TryGetValue(n.Id,out var v)) return n;
             var done=v.Body.CheckedLines;
             return n with { Text=v.Body.Text,Left=v.Sheet.Left,Top=v.Sheet.Top,Pinned=v.Sheet.Topmost,
+                Width=v.Sheet.Width,Height=v.Sheet.Height,
                 CheckedLines=n.CheckedLines.SequenceEqual(done) ? n.CheckedLines : done };
         }).ToList();
         notesDirty=false;
@@ -169,12 +173,15 @@ public partial class MainWindow
             {
                 var note=visible[i];
                 bool create=!noteViews.TryGetValue(note.Id,out var view);
-                if(view==null) noteViews[note.Id]=view=CreateNote(note.Id);
+                if(view==null) noteViews[note.Id]=view=CreateNote(note);
                 var sheet=view.Sheet;
                 if(create || !notesDirty)
                 {
                     view.Body.Load(note);
                     SetPin(sheet,view.Pin,note.Pinned);
+                    sheet.ResizeMode=note.Locked ? ResizeMode.NoResize : ResizeMode.CanResize;
+                    sheet.Width=Math.Min(note.Width,SystemParameters.WorkArea.Width);
+                    sheet.Height=Math.Min(note.Height,SystemParameters.WorkArea.Height);
                     var offset=(i%6)*24;
                     double x=note.Left ?? (i==0 ? prefs.NoteLeft : null) ?? Left+ActualWidth-sheet.Width-offset;
                     double y=note.Top ?? (i==0 ? prefs.NoteTop : null) ?? Top+52+offset;
@@ -192,7 +199,7 @@ public partial class MainWindow
     private void ManageNotes()
     {
         if(privateMode || !SaveNote()) return;
-        var window=Sheet(this,"便签管理",424,412);
+        var window=Sheet(this,"管理便签",424,412);
         var frame=Frame(window,window.Title);
         var add=Button("＋  新建便签",()=>{window.Close();NewNote();});
         add.Foreground=Accent;
