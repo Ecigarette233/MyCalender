@@ -45,6 +45,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: MyCalender-x64
@@ -52,4 +56,4 @@ jobs:
       - name: Publish tagged version
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$env:GITHUB_REF_NAME" dist/MyCalender-Setup-x64.exe dist/MyCalender-Setup-x64.exe.sha256 --repo "$env:GITHUB_REPOSITORY" --verify-tag --title "MyCalender $env:GITHUB_REF_NAME" --notes-from-tag
+        run: gh release create "$env:GITHUB_REF_NAME" dist/MyCalender-Setup-x64.exe dist/MyCalender-Setup-x64.exe.sha256 --verify-tag --title "MyCalender $env:GITHUB_REF_NAME" --notes-from-tag
