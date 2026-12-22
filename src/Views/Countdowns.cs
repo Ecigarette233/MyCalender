@@ -28,7 +28,7 @@ public partial class MainWindow
     private IEnumerable<Goal> Goals()
     {
         foreach(var goal in agenda.Goals) yield return goal;
-        foreach(var task in agenda.Tasks.Where(t=>t.Countdown && !t.Done))
+        foreach(var task in agenda.Tasks.Where(t=>t.Countdown && (t.Repeat!=Repeat.None || !t.Done)))
         {
             var date=task.Date;
             if(task.Repeat!=Repeat.None)
@@ -94,6 +94,7 @@ public partial class MainWindow
             if(!goalViews.TryGetValue(goal.Id,out var sheet))
             {
                 sheet=Sheet(this,"目标倒数日",goal.Style.Width,goal.Style.Height);
+                sheet.SourceInitialized+=(_,_)=>DesktopLayer(sheet);
                 sheet.MinWidth=CardStyle.MinWidth;
                 sheet.MinHeight=CardStyle.MinHeight;
                 sheet.SourceInitialized+=(_,_)=>HwndSource.FromHwnd(new WindowInteropHelper(sheet).Handle)?.AddHook(

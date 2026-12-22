@@ -2,10 +2,10 @@ using System;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
-using System.Windows.Interop;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using Forms = System.Windows.Forms;
@@ -16,8 +16,8 @@ namespace MyCalender;
 public partial class MainWindow : Window
 {
     private Settings prefs;
-    private Agenda agenda;
-    private TaskIndex index;
+    private Agenda agenda = null!;
+    private TaskIndex index = null!;
     private readonly HolidayCalendar holidays = new();
     private DateTime focus = Dates.Today;
     private DateTime today = Dates.Today;
@@ -28,13 +28,12 @@ public partial class MainWindow : Window
     private bool dirty;
     private bool closing;
 
-    internal MainWindow(Settings settings, Agenda items)
+    internal MainWindow(Task<Settings> settings, Task<Agenda> items)
     {
-        prefs = settings;
-        agenda = items;
-        noteDelay.Tick+=(_,_)=>SaveNote();
-        index = new TaskIndex(items.Tasks,holidays);
         InitializeComponent();
+        ShowActivated = false;
+        prefs = settings.GetAwaiter().GetResult();
+        noteDelay.Tick+=(_,_)=>SaveNote();
         var area = SystemParameters.WorkArea;
         Width = UI.Clamp(prefs.Width ?? area.Width * .9, MinWidth, Math.Max(MinWidth,area.Width));
         Height = UI.Clamp(prefs.Height ?? area.Height * .88, MinHeight, Math.Max(MinHeight,area.Height));
@@ -43,15 +42,23 @@ public partial class MainWindow : Window
         saveDelay.Tick += (_,_) => SaveSettings();
         clock.Tick += (_,_) => Tick();
         holidays.Changed += () => { if (!closing) { Render(); Schedule(); UpdateGoals(); } };
-        Loaded += Ready;
-        DpiChanged += (_,_) => { if (IsLoaded) Render(); };
+        Loaded += Start;
+        void Start(object sender, RoutedEventArgs args)
+        {
+            Loaded -= Start;
+            try { agenda = items.GetAwaiter().GetResult(); }
+            catch (Exception error) { App.StartupFailed(error); return; }
+            index = new TaskIndex(agenda.Tasks,holidays);
+            Ready();
+            if (Storage.Recovery.Length > 0) MessageBox.Show(this,Storage.Recovery, "MyCalender");
+        }
+        DpiChanged += (_,_) => { if (index != null) Render(); };
         SizeChanged += (_,_) => { UpdateHeader(); RememberBounds(); };
         LocationChanged += (_,_) => RememberBounds();
     }
 
-    private void Ready(object sender, RoutedEventArgs args)
+    private void Ready()
     {
-        Loaded -= Ready;
         var point = PointToScreen(new Point(0,0));
         if (!Forms.Screen.AllScreens.Any(s => s.WorkingArea.IntersectsWith(
             new Drawing.Rectangle((int)point.X,(int)point.Y,200,38))))
@@ -69,10 +76,15 @@ public partial class MainWindow : Window
         tray.Visible = true;
         SystemEvents.TimeChanged += TimeChanged;
         SystemEvents.PowerModeChanged += PowerChanged;
-        ApplySettings();
-        Tick();
-        SetWindowPos(new WindowInteropHelper(this).Handle, 1, 0,0,0,0,0x13);
-        if (prefs.CheckUpdates) CheckForUpdates();
+        ApplyCalendar();
+        Tick(startup:true);
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (closing) return;
+            UpdateNotes();
+            UpdateGoals();
+            if (prefs.CheckUpdates) CheckForUpdates();
+        },DispatcherPriority.Background);
     }
 
     private bool checkingUpdates;
@@ -84,7 +96,7 @@ public partial class MainWindow : Window
             return;
         }
         checkingUpdates=true;
-        var latest=await System.Threading.Tasks.Task.Run(Updates.Latest);
+        var latest=await Task.Run(Updates.Latest);
         checkingUpdates=false;
         if (closing || manual is { IsVisible:false } || manual==null && !prefs.CheckUpdates) return;
         if (latest==null || latest<=Updates.Current)
@@ -148,17 +160,22 @@ public partial class MainWindow : Window
 
     private void Restore()
     {
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Show();
-        Activate();
         Tick();
     }
 
-    private void ApplySettings()
+    private void ApplyCalendar()
     {
         ResizeMode = prefs.Locked ? ResizeMode.NoResize : ResizeMode.CanResize;
         ApplyBlur();
         Render();
         SetTools(!prefs.AutoHide || Bar.IsMouseOver);
+    }
+
+    private void ApplySettings()
+    {
+        ApplyCalendar();
         UpdateNotes();
         UpdateGoals();
         Schedule();
@@ -216,10 +233,10 @@ public partial class MainWindow : Window
         base.OnClosed(e);
     }
 
-    private void TimeChanged(object? sender, EventArgs e) => Dispatcher.InvokeAsync(Tick);
+    private void TimeChanged(object? sender, EventArgs e) => Dispatcher.InvokeAsync(()=>Tick());
     private void PowerChanged(object sender, PowerModeChangedEventArgs e)
     {
-        if (e.Mode == PowerModes.Resume) Dispatcher.InvokeAsync(Tick);
+        if (e.Mode == PowerModes.Resume) Dispatcher.InvokeAsync(()=>Tick());
     }
 
     private void SetTools(bool show)

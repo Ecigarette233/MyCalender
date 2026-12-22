@@ -7,8 +7,36 @@ namespace MyCalender;
 
 public partial class MainWindow
 {
-    [DllImport("user32.dll")]
-    private static extern bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WindowPosition
+    {
+        public nint Window, After;
+        public int X, Y, Width, Height;
+        public uint Flags;
+    }
+
+    // Keep desktop surfaces below applications, without changing the z-order of their dialogs.
+    private static void DesktopLayer(Window window)
+    {
+        var source = HwndSource.FromHwnd(new WindowInteropHelper(window).Handle);
+        source?.AddHook(KeepBelowApps);
+    }
+
+    private static nint KeepBelowApps(nint hwnd,int message,nint wp,nint lp,ref bool handled)
+    {
+        const int wmWindowPosChanging = 0x46;
+        const uint noZOrder = 4, noOwnerZOrder = 0x200;
+        if (message != wmWindowPosChanging) return 0;
+        var position = Marshal.PtrToStructure<WindowPosition>(lp);
+        if ((position.Flags & noZOrder) == 0 && position.After != -1 &&
+            HwndSource.FromHwnd(hwnd)?.RootVisual is Window { Topmost:false })
+        {
+            position.After = 1; // HWND_BOTTOM
+            position.Flags |= noOwnerZOrder;
+            Marshal.StructureToPtr(position,lp,false);
+        }
+        return 0;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct AccentPolicy { public int State, Flags, Color, Animation; }
@@ -35,6 +63,7 @@ public partial class MainWindow
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
+        DesktopLayer(this);
         HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(ResizeHitTest);
     }
 

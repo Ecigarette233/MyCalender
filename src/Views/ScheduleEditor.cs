@@ -42,7 +42,7 @@ public partial class MainWindow
         var save = Button("确定",()=>
         {
             TimeSpan? at = null;
-            if (DateTime.TryParseExact(time.Text.Trim(), new[] {"H:mm", "HH:mm"},
+            if (DateTime.TryParseExact(time.Text.Trim().Replace('：',':'), "H:mm",
                 System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None,
                 out var parsed)) at = parsed.TimeOfDay;
             else if (time.Text.Trim().Length>0 || lead.SelectedIndex>0)
@@ -54,7 +54,7 @@ public partial class MainWindow
             if (end < item.Date) { MessageBox.Show(window,"截止日早于开始日。");return; }
             var rule=(Repeat)repeat.SelectedIndex;
             if (rule == Repeat.None && item.Repeat!=Repeat.None) item=item with { Date=day,Completed=[],Skipped=[] };
-            draft.Item=item with { Time=at,Lead=Leads[lead.SelectedIndex],Repeat=rule,
+            draft.Item=item with { Time=at,Lead=Leads[lead.SelectedIndex],Repeat=rule,Done=rule==Repeat.None && item.Done,
                 Until=rule==Repeat.None ? null : end,Countdown=note.IsChecked==true };
             window.Close();
         });

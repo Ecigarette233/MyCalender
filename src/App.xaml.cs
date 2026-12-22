@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 
 namespace MyCalender;
@@ -7,6 +8,16 @@ namespace MyCalender;
 public partial class App : Application
 {
     private Mutex? mutex;
+
+    // The window needs its saved bounds first. Read tasks while WPF lays out the toolbar.
+    internal static MainWindow CreateMainWindow()
+    {
+        var settings = Task.Run(() => Storage.Load(Storage.Options, new Settings()));
+        var items = settings.ContinueWith(_ => Storage.Load(Storage.Items, new Agenda { Tasks = [] }),
+            TaskContinuationOptions.OnlyOnRanToCompletion);
+        return new MainWindow(settings,items);
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -20,17 +31,16 @@ public partial class App : Application
         }
         try
         {
-            var settings = Storage.Load(Storage.Options, new Settings());
-            var agenda = Storage.Load(Storage.Items, new Agenda { Tasks = [] });
-            if (Storage.Recovery.Length > 0) MessageBox.Show(Storage.Recovery, "MyCalender");
-            MainWindow = new MainWindow(settings, agenda);
+            MainWindow = CreateMainWindow();
             MainWindow.Show();
         }
-        catch (Exception error)
-        {
-            MessageBox.Show($"启动失败，请检查数据文件和目录设置。\n{error.GetBaseException().Message}", "MyCalender");
-            Shutdown(1);
-        }
+        catch (Exception error) { StartupFailed(error); }
+    }
+
+    internal static void StartupFailed(Exception error)
+    {
+        MessageBox.Show($"启动失败，请检查数据文件和目录设置。\n{error.GetBaseException().Message}", "MyCalender");
+        Current.Shutdown(1);
     }
     protected override void OnExit(ExitEventArgs e)
     {

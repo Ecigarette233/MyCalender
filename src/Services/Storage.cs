@@ -99,6 +99,8 @@ internal static class Storage
         try { return Parse<T>(path); }
         catch (Exception error) when (error is JsonException or FileNotFoundException or FormatException)
         {
+            if (!File.Exists(path + ".bak"))
+                throw new InvalidDataException($"{Path.GetFileName(path)} 无法读取，未找到备份。原文件已保留。");
             var backup = Parse<T>(path + ".bak");
             if (File.Exists(path)) File.Move(path, path + ".broken-" + Guid.NewGuid().ToString("N"));
             File.Copy(path + ".bak", path);
@@ -149,7 +151,9 @@ internal static class Storage
         if (result is Settings s)
         {
             if(s.Semester==null || s.SemesterEnd<s.Semester) s.SemesterEnd=null;
-            if (s.View is < 0 or > 3 || s.Rows is < 1 or > 8 || s.Columns is < 1 or > 14 ||
+            if (s.Width is <=0 or >1000000 || s.Height is <=0 or >1000000 ||
+                Math.Abs(s.Left??0)>1000000 || Math.Abs(s.Top??0)>1000000 ||
+                s.View is < 0 or > 3 || s.Rows is < 1 or > 8 || s.Columns is < 1 or > 14 ||
                 s.Size is < 8 or > 48 || s.DaySize is < 8 or > 48 || s.Shade is < 0 or > 100 ||
                 s.Past is < 0 or > 7 || s.Bullet is < 0 or > 2 || s.Gap is < 0 or > 10 ||
                 s.Spacing is < 0 or > 12 || s.NoteSize is < 8 or > 48 || s.NoteShade is < 0 or > 100 ||

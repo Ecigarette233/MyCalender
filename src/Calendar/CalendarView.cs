@@ -98,7 +98,7 @@ public partial class MainWindow
                 Fill(cell,date);
             }
         }
-        RefreshHolidays();
+        if (prefs.Online) Dispatcher.InvokeAsync(RefreshHolidays,System.Windows.Threading.DispatcherPriority.Background);
     }
 
     private void UpdateHeader()
@@ -129,7 +129,7 @@ public partial class MainWindow
 
     private void RefreshHolidays()
     {
-        if (prefs.Online && (prefs.Holidays || index.UsesWorkdays))
+        if (!closing && prefs.Online && (prefs.Holidays || index.UsesWorkdays))
             foreach (int year in cells.Keys.Select(d=>d.Year).Distinct()) _ = holidays.Refresh(year);
     }
 

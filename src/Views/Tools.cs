@@ -21,7 +21,7 @@ public partial class MainWindow
     private ContextMenu MainMenu(FrameworkElement sender,RoutedEventArgs args)
     {
         var menu=new ContextMenu { MinWidth=190 };
-        MenuItem(menu,"内容搜索",()=>Search(sender,args),shortcut:"Ctrl+F");
+        MenuItem(menu,"内容搜索",()=>Search(sender,args),!privateMode,"Ctrl+F");
         MenuItem(menu,"选择日期",()=>PickDate(sender,args));
         if (focus!=Dates.Today) MenuItem(menu,"回到今天",()=>Navigate(Dates.Today),shortcut:"Home");
         if (history.Count>0) MenuItem(menu,"撤销",Undo,shortcut:"Ctrl+Z");
@@ -60,6 +60,7 @@ public partial class MainWindow
 
     private void Search(object sender,RoutedEventArgs args)
     {
+        if (privateMode) return;
         var window=Sheet(this,"内容搜索",468,454);
         var frame=Frame(window,window.Title);
         var input=new TextBox { Margin=new Thickness(0,0,0,10) };

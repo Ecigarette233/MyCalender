@@ -53,8 +53,8 @@ internal static class Checks
         app.InitializeComponent();
         File.WriteAllText(Path.Combine(AppContext.BaseDirectory,"data.path"),root);
         if (Storage.Folder!=root) throw new InvalidOperationException("Test directory was not isolated");
-        var data=Storage.Load(Storage.Items,new Agenda {Tasks=[]});
-        var window=new MainWindow(new Settings {Online=false,CheckUpdates=false},data);
+        Storage.Save(Storage.Options,new Settings {Online=false,CheckUpdates=false});
+        var window=App.CreateMainWindow();
         window.Show();
         window.Verify();
         window.Close();
@@ -135,6 +135,9 @@ public partial class MainWindow
 
     internal void Verify()
     {
+        Check(!prefs.Online && !prefs.CheckUpdates && agenda.Tasks.Count==0,"startup settings and empty agenda");
+        Check(!ShowActivated,"calendar opens without taking focus");
+        CheckDesktopLayer();
         Check(tray.Text=="MyCalender","tray tooltip");
         const string stable="""{"tag_name":"v1.10","draft":false,"prerelease":false}""";
         Check(Updates.Tag(new Version(1,1,0))=="v1.1" && Updates.Tag(new Version(1,1,1))=="v1.1.1" &&
@@ -415,6 +418,12 @@ public partial class MainWindow
             restored.Notes[0].CheckedLines.SequenceEqual(new[]{1}) && restored.Notes[1].Text=="第二张" &&
             restored.Tasks.Count==2 && restored.Tints[day]=="#445566","portable archive");
         var bad=Path.Combine(Storage.Folder,"bad.json");
+        File.WriteAllText(bad,"{");
+        try { Storage.Load(bad,new Agenda { Tasks=[] }); throw new Exception("Unreadable calendar accepted"); }
+        catch (InvalidDataException e) { Check(e.Message.Contains("bad.json") && File.ReadAllText(bad)=="{","preserve damaged file without backup"); }
+        Storage.Save(bad,new Settings { Width=900 });
+        Storage.Save(bad,new Settings { Width=-1 });
+        Check(Storage.Load(bad,new Settings()).Width==900,"invalid window size recovers backup");
         Storage.Save(bad,new Settings { Gap=-1 });
         try { Storage.Parse<Settings>(bad); throw new Exception("Invalid settings accepted"); }
         catch (System.Text.Json.JsonException) { Console.WriteLine("Settings validation OK"); }
@@ -430,9 +439,49 @@ public partial class MainWindow
         Check(Storage.Load(Storage.Items,new Agenda { Tasks=[] }).Tasks.Count==2,"backup");
     }
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern nint GetWindow(nint hwnd,int command);
+
+    private void CheckDesktopLayer()
+    {
+        var other=new Window { Width=120,Height=80,ShowInTaskbar=false };
+        try
+        {
+            other.Show();
+            bool Below()
+            {
+                var target=new System.Windows.Interop.WindowInteropHelper(other).Handle;
+                var current=new System.Windows.Interop.WindowInteropHelper(this).Handle;
+                for(int i=0;current!=IntPtr.Zero && i<2048;i++)
+                {
+                    current=GetWindow(current,3); // GW_HWNDPREV
+                    if (current==target) return true;
+                }
+                return false;
+            }
+            Activate();
+            Check(Below(),"calendar activation stays below another window");
+            Hide();
+            Restore();
+            Check(Below(),"tray restore stays below another window");
+        }
+        finally { other.Close(); }
+    }
+
     private void CheckNewFeatures(DateTime day)
     {
         var before=agenda;
+        var yesterday=today.AddDays(-1);
+        var repeat=new Todo(yesterday,"复习",Done:true) { Repeat=Repeat.Daily,Completed=[yesterday],Countdown=true };
+        Commit(agenda with { Tasks=[new Todo(yesterday,"未完成"),repeat] });
+        Check(Goals().Single().Date==today,"completed first occurrence keeps next countdown");
+        prefs.Rollover=true;
+        Tick();
+        Check(agenda.Tasks[0].Date==yesterday,"ordinary ticks keep overdue task dates");
+        Tick(startup:true);
+        Check(agenda.Tasks[0].Date==today && agenda.Tasks[1].Date==yesterday,"startup rolls over only single tasks");
+        prefs.Rollover=false;
+        Commit(before);
         void Dialog(Action show,Action<Window> check)
         {
             var action=Dispatcher.InvokeAsync(()=>{
@@ -493,6 +542,8 @@ public partial class MainWindow
         privateMode=true;
         ApplySettings();
         Check(goalViews.Count==0,"privacy hides cards");
+        Check(!MainMenu(MenuButton,new RoutedEventArgs()).Items.OfType<MenuItem>()
+            .Single(m=>m.InputGestureText=="Ctrl+F").IsEnabled,"privacy disables content search");
         privateMode=false;
         ApplySettings();
         Check(goalViews.Count==2 && SaveGoal(goal with { Style=goal.Style with { Hidden=true } }) &&

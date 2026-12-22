@@ -7,18 +7,19 @@ public partial class MainWindow
 {
     private DateTime lastCheck=DateTime.Now.AddMinutes(-1);
 
-    private void Tick()
+    private void Tick(bool startup = false)
     {
         if (closing) return;
         var now=DateTime.Now;
-        if (today!=Dates.Today)
+        bool newDay=today!=now.Date;
+        if (newDay)
         {
-            if (focus==today) focus=Dates.Today;
-            today=Dates.Today;
+            if (focus==today) focus=now.Date;
+            today=now.Date;
             Render();
             UpdateGoals();
         }
-        if (prefs.Rollover && agenda.Tasks.Any(Overdue))
+        if ((startup || newDay) && prefs.Rollover && agenda.Tasks.Any(Overdue))
             Commit(agenda with { Tasks=agenda.Tasks.Select(t=>Overdue(t) ? t with {Date=today} : t).ToList() });
         bool Overdue(Todo t) => t.Date<today && !t.Done && t.Repeat==Repeat.None && !t.Countdown;
         if (prefs.Reminders && !privateMode)

@@ -65,6 +65,7 @@ public partial class MainWindow
     private NoteView CreateNote(Guid id)
     {
         var sheet=Sheet(this,"便签",218,322);
+        sheet.SourceInitialized+=(_,_)=>DesktopLayer(sheet);
         sheet.WindowStartupLocation=WindowStartupLocation.Manual;
         sheet.ShowActivated=false;
         sheet.BorderThickness=new Thickness(0);
