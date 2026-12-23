@@ -256,6 +256,12 @@ public partial class MainWindow
             PrevPage.TranslatePoint(new Point(PrevPage.ActualWidth,0),Bar).X <= Heading.TranslatePoint(new Point(),Bar).X &&
             NextPage.TranslatePoint(new Point(NextPage.ActualWidth,0),Bar).X <= RightTools.TranslatePoint(new Point(),Bar).X,"compact navigation and modules");
         Snapshot(this,"hotfix-toolbar");
+        var arrow=NextPage.TranslatePoint(new Point(),Bar);
+        Step(1);
+        UpdateLayout();
+        Check(NextPage.TranslatePoint(new Point(),Bar)==arrow,"month navigation stays fixed");
+        Step(-1);
+        UpdateLayout();
         Click(this,new DateTime(2027,1,1).ToString("MMMM",language));
         Check(focus==new DateTime(2027,1,1),"year boundary link");
         var day=new DateTime(2027,1,1);
@@ -299,7 +305,7 @@ public partial class MainWindow
             Click(editor,"新增一行");
             editor.UpdateLayout();
             var next=Controls<TextBox>(editor).Last();
-            next.Text="计算机组成原理（文清321）";
+            next.Text="示例课程（教学楼 A101）";
             Snapshot(editor,"editor");
             next.Text="整理本周的课程笔记和实验报告，核对所有课程的考试时间与地点";
             Snapshot(editor,"editor-wrap");
@@ -317,6 +323,32 @@ public partial class MainWindow
         Check(cells.Count(p=>p.Value.Child!=initial[p.Key])==1,"single day refresh");
         Check(Storage.Parse<Agenda>(Storage.Items).Tasks[0].Bold,"persistence");
         CheckCellEditing(day);
+        var clearDay=Dispatcher.InvokeAsync(()=>{
+            var dialog=OwnedWindows.Cast<Window>().Single(w=>w.IsVisible);
+            try
+            {
+                var field=Controls<TextBox>(dialog).First();
+                field.Focus();
+                void Back() => Keyboard.FocusedElement.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
+                    PresentationSource.FromVisual(dialog),0,Key.Back) { RoutedEvent=Keyboard.PreviewKeyDownEvent });
+                ApplicationCommands.SelectAll.Execute(null,field);
+                Back();
+                dialog.UpdateLayout();
+                Check(Controls<TextBox>(dialog).Single().Text=="" && agenda.Tasks.Count==2,"clear day edits draft only");
+                Click(dialog,"新增一行");
+                Click(dialog,"新增一行");
+                Back();
+                dialog.UpdateLayout();
+                Check(Controls<TextBox>(dialog).Count()==1,"one backspace collapses empty rows");
+                Click(dialog,"保存");
+            }
+            finally { if(dialog.IsVisible) dialog.Close(); }
+        },DispatcherPriority.ApplicationIdle);
+        Edit(day,null);
+        clearDay.Task.GetAwaiter().GetResult();
+        Check(agenda.Tasks.Count==0,"clear all on save");
+        Undo();
+        Check(agenda.Tasks.Count==2,"undo clear all");
         var sample = Path.Combine(Storage.Folder,"previous.json");
         File.WriteAllText(sample, """
             {"Version":2,"Tasks":[{"Date":"2026-12-10","Title":"test","Time":"12:30:00",
@@ -356,7 +388,8 @@ public partial class MainWindow
             var dialog=OwnedWindows.Cast<Window>().Single(w=>w.IsVisible);
             try
             {
-                var fields=Controls<TextBox>(dialog).ToArray();
+                var fields=Controls<TextBox>(dialog).Take(1).Concat(Controls<TextBox>(Controls<ScrollViewer>(dialog)
+                    .Single(s=>s.Content is StackPanel))).ToArray();
                 fields[0].Text="考试";
                 var table=new DataObject(DataFormats.UnicodeText,"数学\t2027-01-08\t09:30\tA101\r\n英语\t2027-02-30\t14:00\tB302");
                 fields[1].RaiseEvent(new DataObjectPastingEventArgs(table,false,DataFormats.UnicodeText));
@@ -388,6 +421,30 @@ public partial class MainWindow
         Undo();
         Navigate(day);
         Check(agenda.Tasks.Count==2,"undo batch in one step");
+        var commonBatch=Dispatcher.InvokeAsync(()=>{
+            var dialog=OwnedWindows.Cast<Window>().Single(w=>w.IsVisible);
+            try
+            {
+                Controls<DatePicker>(dialog).Single().SelectedDate=day.AddDays(2);
+                var fields=Controls<TextBox>(dialog).Where(t=>t.GetType()==typeof(TextBox)).ToArray();
+                fields[1].Text="8:45";
+                fields[2].Text="晨读";
+                Click(dialog,"添加任务");
+                Check(dialog.IsVisible && agenda.Tasks.Count==2,"unapplied schedule cannot silently save");
+                Click(dialog,"应用到全部");
+                fields[6].Text="背词";
+                fields[8].Text="09:15";
+                Click(dialog,"添加任务");
+            }
+            finally { if(dialog.IsVisible) dialog.Close(); }
+        },DispatcherPriority.ApplicationIdle);
+        BatchEdit(day);
+        commonBatch.Task.GetAwaiter().GetResult();
+        Check(agenda.Tasks.Count==4 && agenda.Tasks[2].Date==day.AddDays(2) &&
+            agenda.Tasks[2].Time==new TimeSpan(8,45,0) && agenda.Tasks[3].Time==new TimeSpan(9,15,0),
+            "batch date and time with overrides skips blank rows");
+        Undo();
+        Navigate(day);
         CheckNewFeatures(day);
         var menu=MainMenu(MenuButton,new RoutedEventArgs());
         menu.IsOpen=true;
@@ -418,12 +475,26 @@ public partial class MainWindow
                     return Controls<TextBlock>(settings).Any(t=>t.Text==label);
                 }
                 Check(Has("联网更新放假安排") && Has("显示教学周数"),"calendar date settings");
+                var teaching=Controls<CheckBox>(settings).Single(c=>System.Windows.Automation.AutomationProperties.GetName(c)=="显示教学周数");
+                var dates=Controls<DatePicker>(settings).ToArray();
+                void ToggleWeek()
+                {
+                    teaching.IsChecked=teaching.IsChecked!=true;
+                    teaching.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    settings.UpdateLayout();
+                }
+                ToggleWeek();
+                Check(dates.Length==2 && dates.All(d=>!d.IsVisible),"collapse both term dates");
+                ToggleWeek();
+                Check(dates.All(d=>d.IsVisible),"restore both term dates");
                 Click(settings,"浮动月份");
                 Check(prefs.View==0 && cells.Count==prefs.Rows*7,"floating month preview");
+                Click(settings,"周视图");
                 Click(settings,"浮动单行");
                 Check(prefs.View==3 && cells.Count==prefs.Columns,"floating row preview");
                 Click(settings,"固定单行");
                 Check(prefs.View==2 && cells.Count==7,"fixed week preview");
+                Click(settings,"月视图");
                 Click(settings,"完整月份");
                 Check(prefs.View==1 && cells.Count==31,"month preview");
                 Click(settings,"单元格");
@@ -439,6 +510,8 @@ public partial class MainWindow
                 Check(Has("显示便签") && Has("管理便签") && Has("拖动时自动吸附"),"note settings");
                 Click(settings,"倒数日");
                 Check(Has("显示倒数日") && Has("管理倒数日") && Has("拖动时自动吸附"),"countdown settings");
+                Click(settings,"图片");
+                Check(Has("显示图片") && Has("管理图片") && Has("新图片显示标题栏"),"picture settings");
                 Click(settings,"通用");
                 Check(Has("本机提醒") && Has("启动软件时检查 GitHub 更新") && Has("导出存档") && Has("导入存档"),"general settings");
                 Snapshot(settings,"general");
@@ -511,6 +584,26 @@ public partial class MainWindow
         sticky.Pin.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(SaveNote() && agenda.Notes[0].Pinned && agenda.Notes[0].CheckedLines.SequenceEqual(new[]{1}),"note completion and pin");
         Check(sticky.Body.Text=="整理资料\r\n复习第二章\r\n周五交作业","paste rows");
+        void SetStyle(string group,string option)
+        {
+            var parent=sticky.Body.FormatMenu(0).Items.OfType<MenuItem>().Single(m=>(string)m.Header==group);
+            var command=parent.Items.OfType<MenuItem>().Single(m=>(string)m.Header==option);
+            command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        }
+        SetStyle("本行字号","18");
+        SetStyle("本行颜色","绿");
+        Check(SaveNote() && Storage.Parse<Agenda>(Storage.Items).Notes[0].LineStyles.Single()==
+            new NoteLineStyle(0,18,UI.Palette[3]),"save line font and ink");
+        sticky.Sheet.UpdateLayout();
+        var label=Controls<TextBlock>(sticky.Body).Single(t=>t.Text=="整理资料");
+        double labelX=label.TranslatePoint(new Point(),sticky.Body).X;
+        sticky.Body.EditRow(0);
+        sticky.Sheet.UpdateLayout();
+        double editX=line.TranslatePoint(line.GetRectFromCharacterIndex(0).TopLeft,sticky.Body).X;
+        Check(Math.Abs(editX-labelX)<.9 && line.FontSize==18 && line.Foreground.ToString()==UI.Paint(UI.Palette[3]).ToString(),
+            $"note line keeps formatting and position ({labelX} to {editX})");
+        sticky.Body.EndEdit();
+        Snapshot(sticky.Sheet,"styled-note");
         var firstText=sticky.Body.Text;
         void Press(Key key) => line.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
             PresentationSource.FromVisual(line),0,key) { RoutedEvent=Keyboard.PreviewKeyDownEvent });
@@ -582,6 +675,7 @@ public partial class MainWindow
         var archive=agenda with {Tints=new Dictionary<DateTime,string>{{day,"#445566"}}};
         Storage.Save(sample,archive,backup:false);
         var restored=Storage.Parse<Agenda>(sample);
+        Check(restored.Notes[0].LineStyles.Single()==new NoteLineStyle(0,18,UI.Palette[3]),"portable note formatting");
         Check(restored.Notes.Count==2 && restored.Notes[0].Text==firstText && restored.Notes[0].Pinned &&
             restored.Notes[0].CheckedLines.SequenceEqual(new[]{1}) && restored.Notes[1].Text=="第二张" &&
             restored.Tasks.Count==2 && restored.Tints[day]=="#445566","portable archive");
@@ -649,6 +743,12 @@ public partial class MainWindow
         prefs.Notes=false;
         UpdateNotes();
         Check(view.Sheet.IsVisible && noteViews.Count==1,"picture survives hiding notes");
+        prefs.ShowPictures=false;
+        UpdateNotes();
+        Check(noteViews.Count==0,"hide desktop pictures independently");
+        RevealNote(photo.Id);
+        view=noteViews[photo.Id];
+        Check(prefs.ShowPictures && !prefs.Notes && view.Sheet.IsVisible,"restore only pictures");
         var managerCheck=Dispatcher.InvokeAsync(()=>{
             var manager=OwnedWindows.Cast<Window>().Single(w=>w.Title=="管理图片");
             try { Check(Controls<Image>(manager).Count()==1 && !Controls<TextBlock>(manager).Any(t=>t.Text=="整理资料"),
@@ -837,7 +937,7 @@ public partial class MainWindow
         Check(preset.Countdown && preset.Bold && preset.Fields.Length==2 && preset.Lead==30,"save exam template");
         Dialog(()=>BatchEdit(day,preset),w=>{
             var table=new DataObject(DataFormats.UnicodeText,"高等数学\t2027-01-08\t09:30\tA101\t18\r\n英语\t2027-01-10\t14:00\tB302\t27");
-            Controls<TextBox>(w).ElementAt(1).RaiseEvent(new DataObjectPastingEventArgs(table,false,DataFormats.UnicodeText));
+            Controls<TextBox>(Controls<ScrollViewer>(w).Single(s=>s.Content is StackPanel)).First().RaiseEvent(new DataObjectPastingEventArgs(table,false,DataFormats.UnicodeText));
             Snapshot(w,"exam-batch");
             Click(w,"添加任务");
         });

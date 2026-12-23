@@ -106,6 +106,7 @@ public partial class MainWindow
         bool compact=ActualWidth<590;
         bool full=prefs.View==1;
         Heading.FontSize=compact ? 12 : 14;
+        Heading.Width=compact ? 114 : 182;
         Heading.Padding=new Thickness(3,4,3,4);
         Heading.Content=full && (focus.Year!=today.Year || focus.Month!=today.Month)
             ? focus.ToString("yyyy年M月",language) : (full ? today : focus).ToString(compact ? "M月d日 ddd" : "yyyy年M月d日  dddd",language);

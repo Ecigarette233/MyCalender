@@ -50,6 +50,10 @@ internal sealed record Settings
     public int TodayBorder { get; set; } = 2;
     public bool Notes { get; set; }
     public bool NoteSnap { get; set; } = true;
+    public bool ShowPictures { get; set; } = true;
+    public bool PictureSnap { get; set; } = true;
+    public bool PictureLocked { get; set; }
+    public bool PictureTitle { get; set; }
     public bool NoteLocked { get; set; }
     public bool ShowGoals { get; set; } = true;
     public bool GoalSnap { get; set; } = true;
@@ -112,6 +116,7 @@ internal sealed record Todo(DateTime Date, string Title, int Color = 0, bool Don
 
 internal enum NoteMarker { Numbered, Bullet, None }
 internal sealed record NotePicture(int Line,string Id);
+internal sealed record NoteLineStyle(int Line,int? Size,string? Ink);
 
 internal sealed record StickyNote
 {
@@ -123,6 +128,7 @@ internal sealed record StickyNote
     public int[] CheckedLines { get; init; } = [];
     public NoteMarker Marker { get; init; } = NoteMarker.Numbered;
     public bool ShowChecks { get; init; } = true;
+    public NoteLineStyle[] LineStyles { get; init; } = [];
     public NotePicture[] Pictures { get; init; } = [];
     public bool HideTitle { get; init; }
     [JsonIgnore] public bool Photo => Pictures.Length==1 && Text.Length==0;

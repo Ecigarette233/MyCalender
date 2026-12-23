@@ -21,6 +21,7 @@ public partial class MainWindow
             BorderThickness = new Thickness(0), Padding = new Thickness(1,5,1,5),
             Background = Brushes.Transparent, CaretBrush = Brushes.White
         };
+        public readonly TextBlock PrefixLabel=Label("",13,Muted);
         public readonly CheckBox Done = new() { VerticalAlignment=VerticalAlignment.Center };
     }
 
@@ -31,6 +32,7 @@ public partial class MainWindow
         if (cell != null) Near(window,cell);
         var originals = OnDay(day);
         var rows = new List<Draft>();
+        var removed = new List<Draft>();
         var accept = Button("保存",Save);
         var panel = Frame(window, window.Title+"   "+day.ToString("ddd",language),accept);
         panel.Margin = new Thickness(12,9,12,1);
@@ -128,7 +130,9 @@ public partial class MainWindow
             var prefix = new StackPanel { Orientation=Orientation.Horizontal,
                 VerticalAlignment=VerticalAlignment.Top, Margin=new Thickness(0,row.Title.Padding.Top,0,0) };
             prefix.Children.Add(row.Done);
-            prefix.Children.Add(Label(Prefix(rows.Count),prefs.Size,Muted));
+            row.PrefixLabel.Text=Prefix(rows.Count);
+            row.PrefixLabel.FontSize=prefs.Size;
+            prefix.Children.Add(row.PrefixLabel);
             line.Children.Add(prefix);
             line.Children.Add(row.Title);
             list.Children.Add(line);
@@ -142,10 +146,48 @@ public partial class MainWindow
             scroll.ScrollToBottom();
         }
 
+        bool allSelected=false;
+        void SelectDay(bool selected)
+        {
+            allSelected=selected;
+            foreach(var row in rows)
+            {
+                row.Title.Background=selected ? Primary : Brushes.Transparent;
+                if(selected) row.Title.SelectAll();
+                else row.Title.Select(row.Title.CaretIndex,0);
+            }
+        }
+
+        void RemoveRow(int index)
+        {
+            var row=rows[index];
+            row.Title.Clear();
+            removed.Add(row);
+            list.Children.RemoveAt(index);
+            rows.RemoveAt(index);
+        }
+
+        void Backspace(bool clear)
+        {
+            int index=rows.IndexOf(active);
+            if(clear)
+            {
+                allSelected=false;
+                for(int i=rows.Count-1;i>=0;i--) RemoveRow(i);
+                NewLine();
+                return;
+            }
+            RemoveRow(index);
+            for(int i=index;i<rows.Count;i++) rows[i].PrefixLabel.Text=Prefix(i+1);
+            var target=rows[Math.Max(0,index-1)].Title;
+            target.Focus();
+            target.CaretIndex=target.Text.Length;
+        }
+
         void Save()
         {
             var edits = agenda.Tasks.ToList();
-            foreach (var row in rows)
+            foreach (var row in removed.Concat(rows))
             {
                 var item = row.Item with { Title = row.Title.Text.Trim() };
                 int index = edits.FindIndex(t=>t.Id == item.Id);
@@ -205,11 +247,27 @@ public partial class MainWindow
         window.Loaded += (_,_) => { active.Title.Focus(); active.Title.CaretIndex=active.Title.Text.Length; };
         window.Deactivated += (_,_) =>
         {
+            if(allSelected) SelectDay(false);
             if (!ClickedDesktop()) return;
             window.Dispatcher.InvokeAsync(() => { if (window.IsVisible && !window.IsActive) window.Close(); });
         };
+        window.PreviewMouseDown+=(_,_)=>{ if(allSelected) SelectDay(false); };
+        CommandManager.AddPreviewExecutedHandler(window,(_,e)=>{
+            if(e.Command!=ApplicationCommands.SelectAll || rows.Count<2 || e.OriginalSource is not TextBox) return;
+            SelectDay(true);
+            e.Handled=true;
+        });
         window.PreviewKeyDown += (_,e) =>
         {
+            if(Keyboard.FocusedElement is TextBox && Keyboard.Modifiers==ModifierKeys.None &&
+                (e.Key==Key.Back || (allSelected && e.Key==Key.Delete)) &&
+                (allSelected || (rows.Count>1 && active.Title.Text.Length==0)))
+            {
+                Backspace(allSelected || rows.All(r=>string.IsNullOrWhiteSpace(r.Title.Text)));
+                e.Handled=true;
+                return;
+            }
+            if(allSelected && e.Key is not (Key.LeftCtrl or Key.RightCtrl)) SelectDay(false);
             if (e.Key == Key.Escape) window.Close();
             else if (e.Key == Key.B && Keyboard.Modifiers == ModifierKeys.Control) Bold();
             else if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Control) Save();
@@ -220,7 +278,7 @@ public partial class MainWindow
         window.ShowDialog();
     }
 
-    private static void PickColor(string initial, Action<string> chosen)
+    internal static void PickColor(string initial, Action<string> chosen)
     {
         using var picker = new System.Windows.Forms.ColorDialog
         {

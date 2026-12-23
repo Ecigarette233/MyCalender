@@ -11,7 +11,7 @@ namespace MyCalender;
 
 public partial class MainWindow
 {
-    private enum SettingsPage { Calendar, Cells, Notes, Goals, General, About }
+    private enum SettingsPage { Calendar, Cells, Notes, Goals, Pictures, General, About }
     private Action<SettingsPage>? showSettings;
 
     private void Preferences(SettingsPage page = SettingsPage.Calendar)
@@ -48,7 +48,7 @@ public partial class MainWindow
             DelaySettings();
         }
 
-        void Line(string name, FrameworkElement control)
+        DockPanel Line(string name, FrameworkElement control)
         {
             if (control is not Button { Content: string })
                 System.Windows.Automation.AutomationProperties.SetName(control,name);
@@ -61,6 +61,7 @@ public partial class MainWindow
             label.Margin=new Thickness(12,0,0,0);
             line.Children.Add(label);
             body.Children.Add(line);
+            return line;
         }
 
         void Section(string title)
@@ -92,24 +93,24 @@ public partial class MainWindow
             Line(name,combo);
         }
 
-        void Previews(string[] labels,int selected,Action<int> select)
+        void Previews(string[] labels,int selected,Action<int> select,int offset=0)
         {
             var choices = new UniformGrid { Rows=1, Background=UI.Panel, Margin=new Thickness(0,0,0,1) };
             for(int i=0;i<labels.Length;i++)
             {
-                int index=i;
+                int index=i+offset;
                 var button=Button(labels[i],()=>{select(index);Apply();Open(page);});
                 var content=new StackPanel();
-                var ink=i==selected ? Accent : Muted;
+                var ink=index==selected ? Accent : Muted;
                 var tile=new Border { Width=68,Height=48,Background=Paint("#36383F"),BorderThickness=new Thickness(1),
-                    BorderBrush=i==selected ? Accent : Brushes.Transparent,Padding=new Thickness(6) };
+                    BorderBrush=index==selected ? Accent : Brushes.Transparent,Padding=new Thickness(6) };
                 if(page==SettingsPage.Calendar)
                 {
-                    int rows=i<2 ? 4 : 1;
+                    int rows=index<2 ? 4 : 1;
                     var grid=new UniformGrid { Rows=rows, Columns=5 };
                     for(int j=0;j<rows*5;j++)
                     {
-                        bool dim=i switch { 0=>j<5 || j>=15, 1=>j<2 || j>17, 3=>j==0 || j==4, _=>false };
+                        bool dim=index switch { 0=>j<5 || j>=15, 1=>j<2 || j>17, 3=>j==0 || j==4, _=>false };
                         grid.Children.Add(new Border { Background=ink,Margin=new Thickness(1),Opacity=dim ? .18 : .8 });
                     }
                     tile.Child=grid;
@@ -131,6 +132,14 @@ public partial class MainWindow
                 title.HorizontalAlignment=HorizontalAlignment.Center;
                 title.Margin=new Thickness(0,7,0,0);
                 content.Children.Add(title);
+                if(page==SettingsPage.Calendar)
+                {
+                    string[] tips=["按周滚动，可跨月","从月初排到月末","显示选定日期所在的一周","从选定日期起连续显示"];
+                    var tip=Label(tips[index],12,Muted);
+                    tip.Margin=new Thickness(0,4,0,0);
+                    tip.HorizontalAlignment=HorizontalAlignment.Center;
+                    content.Children.Add(tip);
+                }
                 button.Content=content;
                 button.Padding=new Thickness(2,12,2,12);
                 System.Windows.Automation.AutomationProperties.SetName(button,labels[i]);
@@ -202,6 +211,7 @@ public partial class MainWindow
                 case SettingsPage.Cells: CellOptions(); break;
                 case SettingsPage.Notes: NoteOptions(); break;
                 case SettingsPage.Goals: GoalOptions(); break;
+                case SettingsPage.Pictures: PictureOptions(); break;
                 case SettingsPage.General: GeneralOptions(); break;
                 case SettingsPage.About: About(); break;
             }
@@ -210,7 +220,26 @@ public partial class MainWindow
         void ViewOptions()
         {
             Section("视图样式");
-            Previews(["浮动月份","完整月份","固定单行","浮动单行"],prefs.View,i=>prefs.View=i);
+            var modes=new UniformGrid { Rows=1,Margin=new Thickness(0,0,0,1) };
+            bool month=prefs.View<2;
+            void Mode(string name,bool monthly)
+            {
+                var button=Button(name,()=>{
+                    if(month==monthly) return;
+                    prefs.View=monthly ? 1 : 2;
+                    Apply();
+                    Open(page);
+                });
+                button.Foreground=month==monthly ? Accent : Muted;
+                button.Background=month==monthly ? Paint("#303E49") : UI.Panel;
+                button.HorizontalContentAlignment=HorizontalAlignment.Center;
+                modes.Children.Add(button);
+            }
+            Mode("月视图",true);
+            Mode("周视图",false);
+            body.Children.Add(modes);
+            if(month) Previews(["浮动月份","完整月份"],prefs.View,i=>prefs.View=i);
+            else Previews(["固定单行","浮动单行"],prefs.View,i=>prefs.View=i,2);
             if (prefs.View==0)
             {
                 Number("显示行数",1,8,prefs.Rows,v=>prefs.Rows=v);
@@ -222,7 +251,13 @@ public partial class MainWindow
             {
                 Section("星期与周数");
                 Flag("显示自然周数",prefs.WeekNumbers,v=>prefs.WeekNumbers=v);
-                Flag("显示教学周数",prefs.TeachingWeeks,v=>prefs.TeachingWeeks=v);
+                DockPanel startRow=null!, endRow=null!;
+                void ShowTerm(bool show)
+                {
+                    prefs.TeachingWeeks=show;
+                    startRow.Visibility=endRow.Visibility=show ? Visibility.Visible : Visibility.Collapsed;
+                }
+                Flag("显示教学周数",prefs.TeachingWeeks,ShowTerm);
                 var term=new DatePicker { SelectedDate=prefs.Semester,Width=155 };
                 var end=new DatePicker { SelectedDate=prefs.SemesterEnd,Width=155,
                     DisplayDateStart=prefs.Semester,IsEnabled=prefs.Semester.HasValue };
@@ -234,8 +269,9 @@ public partial class MainWindow
                     Apply();
                 };
                 end.SelectedDateChanged+=(_,_)=>{prefs.SemesterEnd=end.SelectedDate?.Date; Apply();};
-                Line("教学周起始日（所在周为第 1 周）",term);
-                Line("教学周截止日（含当周，留空不限）",end);
+                startRow=Line("教学周起始日（所在周为第 1 周）",term);
+                endRow=Line("教学周截止日（含当周，留空不限）",end);
+                ShowTerm(prefs.TeachingWeeks);
                 Flag("只看周一至周五",prefs.WeekdaysOnly,v=>prefs.WeekdaysOnly=v);
                 Flag("周日为每周第一天",prefs.Sunday,v=>prefs.Sunday=v);
             }
@@ -311,6 +347,17 @@ public partial class MainWindow
             Manager("便签",ManageNotes);
         }
 
+        void PictureOptions()
+        {
+            Section("桌面图片");
+            Flag("显示图片",prefs.ShowPictures,v=>prefs.ShowPictures=v);
+            Flag("新图片显示标题栏",prefs.PictureTitle,v=>prefs.PictureTitle=v);
+            Section("位置与大小");
+            Flag("拖动时自动吸附",prefs.PictureSnap,v=>prefs.PictureSnap=v);
+            Flag("锁定新图片的位置和大小",prefs.PictureLocked,v=>prefs.PictureLocked=v);
+            Manager("图片",()=>ManageCards(true));
+        }
+
         void GoalOptions()
         {
             Section("显示与外观");
@@ -374,9 +421,9 @@ public partial class MainWindow
                 }
             }
             Group("任务编辑",("编辑任务","双击日期或任务"),("更改日期","拖动任务"),("更多操作","右键任务"),
-                ("新增一行","Enter"),("切换粗体","Ctrl+B"),("保存","Ctrl+Enter"),("取消编辑","Esc 或点击桌面"));
+                ("新增一行","Enter"),("清空当天","Ctrl+A 后按退格"),("切换粗体","Ctrl+B"),("保存","Ctrl+Enter"),("取消编辑","Esc 或点击桌面"));
             Group("日历操作",("编辑今天的任务","Ctrl+N"),("搜索","Ctrl+F"),("撤销","Ctrl+Z"),("重做","Ctrl+Y"),
-                ("上一页 / 下一页","Page Up / Page Down"),("回到今天","Home"),("暂停卡片吸附","按住 Shift 拖动"));
+                ("上一页 / 下一页","Page Up / Page Down"),("回到今天","Home"),("暂停卡片吸附","按住 Shift 拖动"),("便签行样式","右键文字"));
             Section("提醒与许可");
             void Detail(string label,string text)
             {
@@ -409,6 +456,7 @@ public partial class MainWindow
         Page(SettingsPage.Cells,"单元格","\uECA5");
         Page(SettingsPage.Notes,"便签","\uE70B");
         Page(SettingsPage.Goals,"倒数日","\uE916");
+        Page(SettingsPage.Pictures,"图片","\uEB9F");
         Page(SettingsPage.General,"通用","\uE713");
         Page(SettingsPage.About,"关于","\uE946");
         var reset=Button("恢复默认设置",()=>

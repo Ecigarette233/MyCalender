@@ -21,6 +21,7 @@ public partial class MainWindow
         MenuItem(menu,"粘贴图片",()=>PastePicture(this,null,true),!privateMode,"Ctrl+V").Icon=Icon("\uE77F");
         menu.Items.Add(new Separator());
         MenuItem(menu,"管理图片",()=>ManageCards(true),!privateMode).Icon=Icon("\uE8A9");
+        MenuItem(menu,"图片设置",()=>Preferences(SettingsPage.Pictures)).Icon=Icon("\uE713");
         menu.IsOpen=true;
     }
 
@@ -100,9 +101,9 @@ public partial class MainWindow
         }
         var thumb=NoteImages.Load(key,480);
         double scale=Math.Min(356.0/thumb.PixelWidth,412.0/thumb.PixelHeight);
-        AddNote(new StickyNote { Pictures=[new NotePicture(0,key)],HideTitle=true,
+        AddNote(new StickyNote { Pictures=[new NotePicture(0,key)],HideTitle=!prefs.PictureTitle,Locked=prefs.PictureLocked,
             Width=Math.Max(StickyNote.MinWidth,Math.Round(thumb.PixelWidth*scale)),
-            Height=Math.Max(StickyNote.MinHeight,Math.Round(thumb.PixelHeight*scale)) });
+            Height=Math.Max(StickyNote.MinHeight,Math.Round(thumb.PixelHeight*scale)+(prefs.PictureTitle ? 32 : 0)) });
     }
 
     private void PictureInput(Window window,Guid? id=null,NoteList? body=null)

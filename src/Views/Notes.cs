@@ -41,7 +41,14 @@ public partial class MainWindow
 
     private void RevealNote(Guid id)
     {
-        if(!prefs.Notes && !agenda.Notes.First(n=>n.Id==id).Photo) { prefs.Notes=true; DelaySettings(); UpdateNotes(); }
+        bool picture=agenda.Notes.First(n=>n.Id==id).Photo;
+        if(!(picture ? prefs.ShowPictures : prefs.Notes))
+        {
+            if(picture) prefs.ShowPictures=true;
+            else prefs.Notes=true;
+            DelaySettings();
+            UpdateNotes();
+        }
         if(noteViews.TryGetValue(id,out var view)) view.Sheet.Activate();
     }
 
@@ -113,7 +120,7 @@ public partial class MainWindow
         sheet.MinWidth=StickyNote.MinWidth;
         sheet.MinHeight=StickyNote.MinHeight;
         sheet.SourceInitialized+=(_,_)=>WidgetEdges(sheet,()=>noteViews.Values.Select(v=>v.Sheet),
-            ()=>prefs.NoteSnap,Changed);
+            ()=>noteViews[id].Body.Photo ? prefs.PictureSnap : prefs.NoteSnap,Changed);
         sheet.WindowStartupLocation=WindowStartupLocation.Manual;
         sheet.ShowActivated=false;
         sheet.BorderThickness=new Thickness(0);
@@ -224,8 +231,10 @@ public partial class MainWindow
             if(!noteViews.TryGetValue(n.Id,out var v)) return n;
             var done=v.Body.CheckedLines;
             var pictures=v.Body.Pictures;
+            var styles=v.Body.LineStyles;
             return n with { Text=v.Body.Text,Left=v.Sheet.Left,Top=v.Sheet.Top,Pinned=v.Sheet.Topmost,
                 Width=v.Sheet.Width,Height=v.Sheet.Height,
+                LineStyles=n.LineStyles.SequenceEqual(styles) ? n.LineStyles : styles,
                 Pictures=n.Pictures.SequenceEqual(pictures) ? n.Pictures : pictures,
                 CheckedLines=n.CheckedLines.SequenceEqual(done) ? n.CheckedLines : done };
         }).ToList();
@@ -241,7 +250,7 @@ public partial class MainWindow
         updatingNotes=true;
         try
         {
-            var visible=agenda.Notes.Where(n=>(n.Photo || prefs.Notes) && !privateMode && !n.Hidden).ToArray();
+            var visible=agenda.Notes.Where(n=>(n.Photo ? prefs.ShowPictures : prefs.Notes) && !privateMode && !n.Hidden).ToArray();
             foreach(var id in noteViews.Keys.Except(visible.Select(n=>n.Id)).ToArray())
             {
                 if(notesDirty) { noteViews[id].Sheet.Hide(); continue; }
@@ -313,7 +322,7 @@ public partial class MainWindow
                 });
                 DockPanel.SetDock(remove,Dock.Right);
                 row.Children.Add(remove);
-                bool hidden=note.Hidden || (!pictures && !prefs.Notes);
+                bool hidden=note.Hidden || !(pictures ? prefs.ShowPictures : prefs.Notes);
                 var toggle=Button(hidden ? "显示" : "隐藏",()=>
                 {
                     if(hidden) Show();

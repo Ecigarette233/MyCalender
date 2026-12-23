@@ -166,6 +166,20 @@ internal static class Storage
                     Math.Abs(card.Left??0)>1000000 || Math.Abs(card.Top??0)>1000000)
                     throw new JsonException("倒数日样式无效。");
             }
+            foreach(var note in a.Notes)
+            {
+                if(note.LineStyles==null) throw new JsonException("便签样式无效。");
+                if(note.LineStyles.Length==0) continue;
+                int count=1+note.Text.Replace("\r\n","\n").Count(c=>c is '\r' or '\n');
+                int previous=-1;
+                foreach(var style in note.LineStyles)
+                {
+                    if(style==null || style.Line<=previous || style.Line>=count || style.Size is <8 or >48 ||
+                        note.Pictures.Any(p=>p.Line==style.Line)) throw new JsonException("便签行样式无效。");
+                    if(style.Ink!=null) ValidateColor(style.Ink);
+                    previous=style.Line;
+                }
+            }
             foreach(var template in a.Templates) if(template.Ink!=null) ValidateColor(template.Ink);
             foreach (var color in a.Tints.Values) ValidateColor(color);
             foreach (var task in a.Tasks) if (task.Ink != null) ValidateColor(task.Ink);

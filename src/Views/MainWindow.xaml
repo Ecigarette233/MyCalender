@@ -19,22 +19,37 @@
      </StackPanel>
      <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
      <Button x:Name="PrevPage" Click="PrevClick" FontFamily="Segoe MDL2 Assets" Content="&#xE72B;" ToolTip="上一页  Page Up"/>
-     <Button x:Name="Heading" HorizontalAlignment="Center" VerticalAlignment="Center"
+     <Button x:Name="Heading" HorizontalContentAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center"
              FontSize="14" Click="PickDate" ToolTip="选择日期 · Home 回到今天" Padding="10,4"/>
      <Button x:Name="NextPage" Click="NextClick" FontFamily="Segoe MDL2 Assets" Content="&#xE72A;" ToolTip="下一页  Page Down"/>
      </StackPanel>
      <StackPanel Grid.Column="2" x:Name="RightTools" HorizontalAlignment="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0">
+       <StackPanel.Resources>
+         <Style TargetType="Path">
+           <Setter Property="Width" Value="16"/>
+           <Setter Property="Height" Value="16"/>
+           <Setter Property="Stroke" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+           <Setter Property="StrokeThickness" Value="1.15"/>
+           <Setter Property="StrokeLineJoin" Value="Round"/>
+           <Setter Property="StrokeStartLineCap" Value="Round"/>
+           <Setter Property="StrokeEndLineCap" Value="Round"/>
+         </Style>
+       </StackPanel.Resources>
        <Button Click="GoalsClick" ToolTip="目标倒数日" AutomationProperties.Name="目标倒数日">
-         <Path Stroke="{Binding Foreground, ElementName=Heading}" StrokeThickness="1.1" Data="M1,1 H13 M1,15 H13 M3,1 V4 L11,12 V15 M11,1 V4 L3,12 V15 M4,4 H10"/>
+         <Path Data="M2,1.5 H14 M2,14.5 H14 M4,1.5 V4 L12,12 V14.5 M12,1.5 V4 L4,12 V14.5 M4,4 H12"/>
        </Button>
        <Button Click="BatchClick" ToolTip="批量添加任务与模板" AutomationProperties.Name="批量添加任务">
-         <Path Stroke="{Binding Foreground, ElementName=Heading}" StrokeThickness="1.2" Data="M0,2 H2 M4,2 H15 M0,7 H2 M4,7 H10 M0,12 H2 M4,12 H8 M12,9 V15 M9,12 H15"/>
+         <Path Data="M1,2 H2.5 M5,2 H15 M1,7 H2.5 M5,7 H10 M1,12 H2.5 M5,12 H7 M12,9 V15 M9,12 H15"/>
        </Button>
-       <Button Click="NotesClick" FontFamily="Segoe MDL2 Assets" Content="&#xE70B;" ToolTip="便签"/>
+       <Button Click="NotesClick" ToolTip="便签" AutomationProperties.Name="便签">
+         <Path Data="M1.5,1.5 H14.5 V10 L10,14.5 H1.5 Z M10,14.5 V10 H14.5 M4.5,5 H11"/>
+       </Button>
        <Button Click="PicturesClick" ToolTip="桌面图片" AutomationProperties.Name="桌面图片">
-         <Path Stroke="{Binding Foreground, ElementName=Heading}" StrokeThickness="1.1" Data="M1,2 H15 V14 H1 Z M2,12 L6,8 L9,11 L12,7 L15,11 M4,5 H6"/>
+         <Path Data="M1,2 H15 V14 H1 Z M1,12 L5,8 L8,11 L12,7 L15,10 M4,5 H5"/>
        </Button>
-       <Button x:Name="MenuButton" FontFamily="Segoe MDL2 Assets" Content="&#xE700;" Click="ShowMenu" ToolTip="菜单与设置"/>
+       <Button x:Name="MenuButton" Click="ShowMenu" ToolTip="菜单与设置" AutomationProperties.Name="菜单与设置">
+         <Path Data="M1,3 H15 M1,8 H15 M1,13 H15"/>
+       </Button>
      </StackPanel>
    </Grid>
    <Grid x:Name="Days" Grid.Row="1" ClipToBounds="True"/>

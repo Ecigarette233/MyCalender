@@ -20,6 +20,8 @@ internal sealed class NoteList : StackPanel
         internal readonly Border Content = new() { Background=Brushes.Transparent };
         internal string Value = "";
         internal string? Picture;
+        internal int? CustomSize;
+        internal string? CustomInk;
 
         internal Row()
         {
@@ -37,6 +39,8 @@ internal sealed class NoteList : StackPanel
     {
         BorderThickness=new Thickness(0), Padding=new Thickness(0),
         Background=UI.Paint("#808080",.16), TextWrapping=TextWrapping.Wrap,
+        // Match the two-DIP text inset of the WPF TextBox to the read-only label.
+        Margin=new Thickness(-2,0,-2,0),
         HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled
     };
     private Brush ink=Brushes.White;
@@ -48,6 +52,9 @@ internal sealed class NoteList : StackPanel
     internal int[] CheckedLines => Rows.Select((row,i)=>row.Check.IsChecked==true ? i : -1).Where(i=>i>=0).ToArray();
     internal NotePicture[] Pictures => Rows.Select((r,i)=>r.Picture==null ? null : new NotePicture(i,r.Picture))
         .OfType<NotePicture>().ToArray();
+    internal NoteLineStyle[] LineStyles => Rows.Select((row,index)=>
+        row.CustomSize==null && row.CustomInk==null ? null : new NoteLineStyle(index,row.CustomSize,row.CustomInk))
+        .OfType<NoteLineStyle>().ToArray();
     internal bool Photo => Children.Count==1 && Rows.First().Picture!=null;
     internal Action<string>? ShowPicture;
     internal Action? OpenPhotoMenu;
@@ -85,7 +92,7 @@ internal sealed class NoteList : StackPanel
         showChecks=note.ShowChecks;
         // An autosave must not replace the active editor or move its caret.
         if(Children.Count>0 && Text==note.Text && CheckedLines.SequenceEqual(note.CheckedLines)
-            && Pictures.SequenceEqual(note.Pictures)) return;
+            && Pictures.SequenceEqual(note.Pictures) && LineStyles.SequenceEqual(note.LineStyles)) return;
         EndEdit();
         Children.Clear();
         var done=note.CheckedLines.ToHashSet();
@@ -95,6 +102,12 @@ internal sealed class NoteList : StackPanel
             if(next<note.Pictures.Length && note.Pictures[next].Line==Children.Count)
                 InsertPicture(Children.Count,note.Pictures[next++].Id);
             else Insert(Children.Count,line,done.Contains(Children.Count));
+        }
+        foreach(var style in note.LineStyles)
+        {
+            var row=(Row)Children[style.Line];
+            row.CustomSize=style.Size;
+            row.CustomInk=style.Ink;
         }
         Format(size,ink);
     }
@@ -119,11 +132,14 @@ internal sealed class NoteList : StackPanel
             row.Check.Visibility=showChecks ? Visibility.Visible : Visibility.Collapsed;
             row.Number.Text=marker switch { NoteMarker.Numbered=>$"{++i}. ",NoteMarker.Bullet=>"•  ",_=>"" };
             row.Number.Visibility=marker==NoteMarker.None ? Visibility.Collapsed : Visibility.Visible;
-            row.Content.MinHeight=Math.Ceiling(size*1.35);
-            row.Label.FontSize=row.Number.FontSize=size;
-            row.Label.Foreground=row.Number.Foreground=row.Check.Background=ink;
+            double font=row.CustomSize ?? size;
+            var brush=row.CustomInk==null ? ink : UI.Paint(row.CustomInk);
+            row.Content.MinHeight=Math.Ceiling(font*1.35);
+            row.Label.FontSize=row.Number.FontSize=font;
+            row.Label.Foreground=row.Number.Foreground=row.Check.Background=brush;
             row.Check.BorderBrush=outline;
-            row.Check.Margin=new Thickness(0,Math.Max(0,(size*1.35-12)/2),0,0);
+            row.Check.Margin=new Thickness(0,Math.Max(0,(font*1.35-12)/2),0,0);
+            if(editing==row) StyleEditor(row);
             StyleRow(row);
         }
     }
@@ -139,10 +155,53 @@ internal sealed class NoteList : StackPanel
         row.Check.IsEnabled=!empty;
     }
 
+    private void StyleEditor(Row row)
+    {
+        editor.FontSize=row.Label.FontSize;
+        editor.Foreground=editor.CaretBrush=row.Label.Foreground;
+    }
+
+    internal ContextMenu FormatMenu(int index)
+    {
+        var row=(Row)Children[index];
+        var menu=new ContextMenu();
+        void Apply(int? font,string? color)
+        {
+            row.CustomSize=font;
+            row.CustomInk=color;
+            Format(size,ink);
+            changed();
+        }
+        var fonts=new MenuItem { Header="本行字号",Icon=UI.Icon("\uE8E9") };
+        menu.Items.Add(fonts);
+        UI.MenuItem(fonts,"跟随便签",()=>Apply(null,row.CustomInk)).IsChecked=row.CustomSize==null;
+        foreach(int font in new[]{10,12,13,14,16,18,20,24,28,32})
+            UI.MenuItem(fonts,font.ToString(),()=>Apply(font,row.CustomInk)).IsChecked=row.CustomSize==font;
+        var colors=new MenuItem { Header="本行颜色",Icon=UI.Icon("\uE790") };
+        menu.Items.Add(colors);
+        UI.MenuItem(colors,"跟随便签",()=>Apply(row.CustomSize,null));
+        string[] names=["白","红","橙","绿","蓝","黄","紫","粉"];
+        for(int i=0;i<UI.Palette.Length;i++)
+        {
+            string hex=UI.Palette[i];
+            UI.MenuItem(colors,names[i],()=>Apply(row.CustomSize,hex)).Icon=
+                new Border { Width=12,Height=12,Background=UI.Paint(hex),Margin=new Thickness(0,0,9,0) };
+        }
+        UI.MenuItem(colors,"更多颜色…",()=>MainWindow.PickColor(row.CustomInk ?? UI.Palette[0],hex=>Apply(row.CustomSize,hex)));
+        menu.Items.Add(new Separator());
+        UI.MenuItem(menu,"恢复默认样式",()=>Apply(null,null),row.CustomSize!=null || row.CustomInk!=null);
+        return menu;
+    }
+
     private void Insert(int index,string text,bool done=false)
     {
         var row=new Row { Value=text };
         row.Check.IsChecked=done && text.Length>0;
+        row.PreviewMouseRightButtonUp+=(_,e)=>{
+            if(editing==row && editor.IsMouseOver) return;
+            e.Handled=true;
+            FormatMenu(Children.IndexOf(row)).IsOpen=true;
+        };
         row.Check.Click+=(_,_)=>{ StyleRow(row); changed(); };
         row.MouseLeftButtonDown+=(_,e)=>{
             if(e.ClickCount!=2 || editing==row || row.Check.IsMouseOver) return;
@@ -245,6 +304,7 @@ internal sealed class NoteList : StackPanel
         editor.Text=row.Value;
         editor.IsUndoEnabled=true;
         editing=row;
+        StyleEditor(row);
         row.Content.Child=editor;
         UpdateLayout();
         editor.Focus();
@@ -276,13 +336,20 @@ internal sealed class NoteList : StackPanel
         if(editing is not Row row) return;
         var lines=Lines(text);
         int index=Children.IndexOf(row);
-        bool moveCheck=editor.SelectionStart==0 && row.Check.IsChecked==true;
+        bool moveStyle=editor.SelectionStart==0 && lines.Length>1;
+        bool moveCheck=moveStyle && row.Check.IsChecked==true;
         string tail=editor.Text.Substring(editor.SelectionStart+editor.SelectionLength);
         editor.Text=editor.Text.Substring(0,editor.SelectionStart)+lines[0];
         for(int i=1;i<lines.Length;i++) Insert(++index,lines[i]);
         var last=(Row)Children[index];
         int caret=last.Value.Length;
         last.Value+=tail;
+        if(tail.Length>0 && last!=row)
+        {
+            last.CustomSize=row.CustomSize;
+            last.CustomInk=row.CustomInk;
+            if(moveStyle) { row.CustomSize=null; row.CustomInk=null; }
+        }
         if(moveCheck && tail.Length>0)
         {
             row.Check.IsChecked=false;

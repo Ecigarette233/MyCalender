@@ -16,10 +16,20 @@ public partial class MainWindow
         public readonly TextBox Title=new(), Date=new(), Time=new();
         public readonly TextBox[] Extra=Enumerable.Range(0,fieldCount).Select(_=>new TextBox()).ToArray();
         public TextBox[] Inputs => [Title,Date,Time,..Extra];
-        public bool Empty => string.IsNullOrWhiteSpace(Title.Text) && string.IsNullOrWhiteSpace(Time.Text)
+        public string DefaultTime="";
+        public bool Empty => string.IsNullOrWhiteSpace(Title.Text) &&
+            (string.IsNullOrWhiteSpace(Time.Text) || Time.Text==DefaultTime)
             && Extra.All(box=>string.IsNullOrWhiteSpace(box.Text));
         public readonly Button Color=new() { Content="■", Padding=new Thickness(4), FontSize=18, ToolTip="单独选择颜色" };
         public string? Ink;
+
+        public static TimeSpan? ParseTime(string time,bool required)
+        {
+            if(time.Length==0 && !required) return null;
+            if(!DateTime.TryParseExact(time.Replace('：',':'),"H:mm",CultureInfo.InvariantCulture,
+                DateTimeStyles.None,out var parsed)) throw new FormatException("请填写有效时间，例如 09:30");
+            return parsed.TimeOfDay;
+        }
 
         public Todo? Read(string prefix,string? common,int lead)
         {
@@ -29,13 +39,7 @@ public partial class MainWindow
             if (!DateTime.TryParseExact(Date.Text.Trim().Replace('/','-'),"yyyy-M-d",CultureInfo.InvariantCulture,
                 DateTimeStyles.None,out var date) || date.Year is <1901 or >2199)
                 throw new FormatException("请输入有效日期，例如 2027-01-08");
-            TimeSpan? at=null;
-            if (time.Length>0 || lead>=0)
-            {
-                if (!DateTime.TryParseExact(time.Replace('：',':'),"H:mm",CultureInfo.InvariantCulture,
-                    DateTimeStyles.None,out var parsed)) throw new FormatException("请填写有效时间，例如 09:30");
-                at=parsed.TimeOfDay;
-            }
+            var at=ParseTime(time,lead>=0);
             if (prefix.Length>0) title=prefix+" · "+title;
             string detail=string.Join(" · ",Extra.Select(f=>f.Text.Trim()).Where(v=>v.Length>0));
             if (detail.Length>0) title+="（"+detail+"）";
@@ -47,7 +51,7 @@ public partial class MainWindow
     {
         if (privateMode) return;
         var preset=template ?? new TaskTemplate();
-        var window=Sheet(this,template==null ? "批量添加任务" : "批量添加 · "+preset.Name,706,422);
+        var window=Sheet(this,template==null ? "批量添加任务" : "批量添加 · "+preset.Name,706,456);
         var frame=Frame(window,window.Title);
         var rows=new List<BatchRow>();
         var list=new StackPanel();
@@ -73,6 +77,39 @@ public partial class MainWindow
         top.Children.Add(countdown);
         DockPanel.SetDock(top,Dock.Top);
         frame.Children.Add(top);
+        string defaultDate=day.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
+        string defaultTime="";
+        var date=new DatePicker { SelectedDate=day,Width=152,DisplayDateStart=new DateTime(1901,1,1),
+            DisplayDateEnd=new DateTime(2199,12,31) };
+        var time=new TextBox { Width=80,ToolTip="24 小时制，如 09:30，留空表示全天" };
+        var schedule=new StackPanel { Orientation=Orientation.Horizontal,Margin=new Thickness(0,0,0,12) };
+        schedule.Children.Add(Label("统一日期  ",13,Muted));
+        schedule.Children.Add(date);
+        schedule.Children.Add(Label("      时间  ",13,Muted));
+        schedule.Children.Add(time);
+        var apply=Button("应用到全部",ApplySchedule,"覆盖所有行的日期与时间，新增行也沿用此设置");
+        apply.Foreground=Accent;
+        schedule.Children.Add(apply);
+        DockPanel.SetDock(schedule,Dock.Top);
+        frame.Children.Add(schedule);
+        void ApplySchedule()
+        {
+            if(date.SelectedDate is not DateTime selected) { status.Text="请选择日期"; return; }
+            try
+            {
+                var at=BatchRow.ParseTime(time.Text.Trim(),false);
+                defaultTime=at?.ToString(@"hh\:mm",CultureInfo.InvariantCulture) ?? "";
+                time.Text=defaultTime;
+                defaultDate=selected.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
+                foreach(var row in rows)
+                {
+                    row.Date.Text=defaultDate;
+                    row.Time.Text=row.DefaultTime=defaultTime;
+                }
+                status.Text="";
+            }
+            catch(FormatException error) { status.Text=error.Message; }
+        }
         var bottom=new DockPanel { Margin=new Thickness(0,10,0,2) };
         var save=Button("添加任务",Save,"Ctrl+Enter");
         save.Background=Primary;
@@ -98,7 +135,7 @@ public partial class MainWindow
             parent.Children.Add(grid);
             return grid;
         }
-        var hint=Label("每行一项，可按下方列顺序粘贴表格。开启提醒后需填写时间。",12,Muted);
+        var hint=Label("应用后可逐行修改。支持按列粘贴表格，开启提醒需填写时间。",12,Muted);
         hint.Margin=new Thickness(0,0,0,12);
         DockPanel.SetDock(hint,Dock.Top);
         frame.Children.Add(hint);
@@ -119,7 +156,8 @@ public partial class MainWindow
         BatchRow AddRow()
         {
             var row=new BatchRow(preset.Fields.Length);
-            row.Date.Text=day.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
+            row.Date.Text=defaultDate;
+            row.Time.Text=row.DefaultTime=defaultTime;
             row.Color.Foreground=Paint(common ?? prefs.Text);
             row.Color.Click+=(_,_)=>Choose(row);
             var remove=new Button { Content="×",Padding=new Thickness(0),ToolTip="移除此行" };
@@ -152,6 +190,13 @@ public partial class MainWindow
         }
         void Save()
         {
+            if(date.SelectedDate?.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)!=defaultDate ||
+                time.Text.Trim()!=defaultTime)
+            {
+                status.Text="统一日期或时间已修改，请先点击「应用到全部」。";
+                apply.Focus();
+                return;
+            }
             var items=new List<Todo>();
             var seen=agenda.Tasks.Select(t=>(t.Date,t.Time,t.Title)).ToHashSet();
             foreach (var row in rows)
