@@ -50,14 +50,29 @@ internal static class Storage
     }
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, Converters = { new CalendarDateConverter() } };
+    internal static void WriteCalendar(Stream stream,Agenda agenda) => JsonSerializer.Serialize(stream,agenda,Json);
+
+    public static void Export(string path,Agenda agenda)
+    {
+        if(NoteImages.Ids(agenda).Any()) Write(path,stream=>NoteImages.Export(stream,agenda),false);
+        else Save(path,agenda,false);
+    }
     public static void Save<T>(string path, T value, bool backup = true)
+        => Write(path,file=>{
+            // Older versions may still read calendars without pictures.
+            if(value is Agenda a && !NoteImages.Ids(a).Any())
+                JsonSerializer.Serialize(file,a with { Version=4 },Json);
+            else JsonSerializer.Serialize(file,value,Json);
+        },backup);
+
+    private static void Write(string path,Action<Stream> write,bool backup)
     {
         string temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
         try
         {
             using (var file=new FileStream(temp,FileMode.CreateNew,FileAccess.Write))
             {
-                JsonSerializer.Serialize(file,value,Json);
+                write(file);
                 file.Flush(true);
             }
             if (File.Exists(path)) File.Replace(temp,path,backup ? path+".bak" : null);
@@ -76,13 +91,15 @@ internal static class Storage
         else File.Move(path+".tmp",path);
     }
 
-    public static void Relocate(string folder, Agenda agenda, Settings settings)
+    public static void Relocate(string folder, Agenda agenda, Settings settings,params Agenda[] undo)
     {
         folder = Path.GetFullPath(folder);
         if (string.Equals(Folder,folder,StringComparison.OrdinalIgnoreCase)) return;
         Directory.CreateDirectory(folder);
         if (Directory.EnumerateFileSystemEntries(folder).Any())
             throw new IOException("请选择空文件夹，以免覆盖其他数据。");
+        foreach(string id in NoteImages.Ids(agenda).Concat(undo.SelectMany(NoteImages.Ids)).Distinct())
+            File.Copy(NoteImages.PathFor(id),Path.Combine(folder,NoteImages.Name(id)));
         Save(Path.Combine(folder,"tasks.json"),agenda);
         Save(Path.Combine(folder,"settings.json"),settings);
         foreach (string path in Directory.EnumerateFiles(Folder,"holidays-????.json"))
@@ -112,12 +129,18 @@ internal static class Storage
     public static T Parse<T>(string path)
     {
         using var file=File.OpenRead(path);
+        return Parse<T>(file,path);
+    }
+
+    internal static T Parse<T>(Stream file,string path)
+    {
         var result = JsonSerializer.Deserialize<T>(file,Json) ?? throw new JsonException(path);
         if (result is Agenda a)
         {
             if (a.Version > Agenda.CurrentVersion) throw new InvalidDataException("请使用新版MyCalender打开此文件。");
             if (a.Tasks == null || a.Notes == null || a.Tints == null ||
                 a.Notes.Any(n=>n==null || n.Text==null || n.Id==Guid.Empty || n.CheckedLines==null ||
+                    !Enum.IsDefined(typeof(NoteMarker),n.Marker) || !NoteImages.ValidRows(n) ||
                     n.Width is <StickyNote.MinWidth or >1000000 || n.Height is <StickyNote.MinHeight or >1000000 ||
                     Math.Abs(n.Left??0)>1000000 || Math.Abs(n.Top??0)>1000000) ||
                 a.Notes.Select(n=>n.Id).Distinct().Count()!=a.Notes.Count ||

@@ -32,7 +32,7 @@ namespace MyCalenderSetup
             var remove=Dialog.Action(form,"卸载",412,260,108,Dialog.Red);
             remove.DialogResult=DialogResult.OK;
             erase.CheckedChanged+=delegate {
-                hint.Text=erase.Checked ? "将永久删除日历、便签、设置及自动备份。此操作无法撤销。" : "默认保留日历、便签和设置。";
+                hint.Text=erase.Checked ? "将永久删除日历、便签、图片、设置及自动备份。" : "默认保留日历、便签、图片和设置。";
                 hint.ForeColor=erase.Checked ? Dialog.Red : Dialog.Muted;
             };
             form.ActiveControl=cancel;
@@ -54,7 +54,7 @@ namespace MyCalenderSetup
                 {
                     var erase=(CheckBox)form.Controls["erase"];
                     if (form.ShowDialog()!=DialogResult.OK) return;
-                    if (erase.Checked && MessageBox.Show("将永久删除此目录中的日历、便签、设置、自动备份和节假日缓存。\n\n"+
+                    if (erase.Checked && MessageBox.Show("将永久删除此目录中的日历、便签、便签图片、设置、自动备份和节假日缓存。\n\n"+
                         data+"\n\n此操作无法撤销。确认删除并卸载？",Title,MessageBoxButtons.YesNo,
                         MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes) return;
 
@@ -168,9 +168,19 @@ namespace MyCalenderSetup
             RemoveEmpty(holidays);
             if (confirmedData!=null)
             {
-                var owned=new Regex(@"\A(?:(?:tasks|settings)\.json(?:\.bak|\.broken-[a-f0-9]{32}|\.[a-f0-9]{32}\.tmp)?|holidays-[0-9]{4}\.json(?:\.tmp)?)\z");
+                var owned=new Regex(@"\A(?:(?:tasks|settings)\.json(?:\.bak|\.broken-[a-f0-9]{32}|\.[a-f0-9]{32}\.tmp)?|holidays-[0-9]{4}\.json(?:\.tmp)?|note-image-[a-f0-9]{64}\.bin)\z");
                 foreach (var file in new DirectoryInfo(confirmedData).GetFiles())
-                    if (owned.IsMatch(file.Name) && (file.Attributes & FileAttributes.ReparsePoint)==0) file.Delete();
+                {
+                    if (!owned.IsMatch(file.Name) || (file.Attributes & FileAttributes.ReparsePoint)!=0) continue;
+                    if (file.Name.StartsWith("note-image-",StringComparison.Ordinal))
+                    {
+                        using (var hash=SHA256.Create())
+                        using (var input=file.OpenRead())
+                            if (file.Name!="note-image-"+BitConverter.ToString(hash.ComputeHash(input)).Replace("-","").ToLowerInvariant()+".bin")
+                                continue;
+                    }
+                    file.Delete();
+                }
                 RemoveEmpty(confirmedData);
             }
             File.Delete(Path.Combine(program,"data.path"));

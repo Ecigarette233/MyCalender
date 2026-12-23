@@ -143,8 +143,12 @@ internal static class InstallerCheck
         Preview(confirm,"uninstall");
         var remove=(Action<string,string,string?>)uninstall.GetMethod("Remove")!.CreateDelegate(typeof(Action<string,string,string>));
         File.WriteAllText(Path.Combine(program,"keep.txt"),"keep");
+        var picture=Path.Combine(data,NoteImages.Name("039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81"));
+        File.WriteAllBytes(picture,[1,2,3]);
+        var unrelated=Path.Combine(data,NoteImages.Name(new string('a',64)));
+        File.WriteAllText(unrelated,"keep");
         remove(program,desktop,null);
-        if (File.Exists(link) || File.Exists(Path.Combine(program,"MyCalender.exe")) ||
+        if (!File.Exists(picture) || File.Exists(link) || File.Exists(Path.Combine(program,"MyCalender.exe")) ||
             !File.Exists(Path.Combine(program,"keep.txt")) || File.ReadAllText(tasks)!=sample)
             throw new Exception("Uninstall should preserve calendar and unrelated files");
         Console.WriteLine("Desktop shortcut and default uninstall OK");
@@ -164,7 +168,7 @@ internal static class InstallerCheck
         File.WriteAllText(settings,"{\"NoteColor\":\"#273E48\"}");
         File.WriteAllText(Path.Combine(data,"holidays-2026.json"),"{}");
         remove(clean,desktop,data);
-        if (!File.Exists(link) || !File.Exists(export) || Directory.GetFiles(data).Length!=1 ||
+        if (!File.Exists(link) || !File.Exists(export) || File.Exists(picture) || !File.Exists(unrelated) || Directory.GetFiles(data).Length!=2 ||
             Directory.GetFiles(clean).Length!=1 || !File.Exists(Path.Combine(clean,"Uninstall.exe")))
             throw new Exception("Selective uninstall failed");
         Console.WriteLine("Opt-in data removal, archive and other shortcut preservation OK");

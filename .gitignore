@@ -13,7 +13,9 @@ dist/
 tasks.json
 settings.json
 holidays-????.json
+note-image-*.bin
 MyCalender-*.json
+MyCalender-*.zip
 *.log
 .env
 .env.*

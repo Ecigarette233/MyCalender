@@ -110,6 +110,9 @@ internal sealed record Todo(DateTime Date, string Title, int Color = 0, bool Don
         { Time = Time, Lead = Lead, Countdown = Countdown, Bold = Bold, Ink = Ink };
 }
 
+internal enum NoteMarker { Numbered, Bullet, None }
+internal sealed record NotePicture(int Line,string Id);
+
 internal sealed record StickyNote
 {
     public const double MinWidth=160, MinHeight=96;
@@ -118,6 +121,11 @@ internal sealed record StickyNote
     public Guid Id { get; init; } = Guid.NewGuid();
     public string Text { get; init; } = "";
     public int[] CheckedLines { get; init; } = [];
+    public NoteMarker Marker { get; init; } = NoteMarker.Numbered;
+    public bool ShowChecks { get; init; } = true;
+    public NotePicture[] Pictures { get; init; } = [];
+    public bool HideTitle { get; init; }
+    [JsonIgnore] public bool Photo => Pictures.Length==1 && Text.Length==0;
     public bool Pinned { get; init; }
     public bool Locked { get; init; }
     public bool Hidden { get; init; }
@@ -157,7 +165,7 @@ internal sealed record TaskTemplate
 
 internal sealed record Agenda
 {
-    public const int CurrentVersion=4;
+    public const int CurrentVersion=5;
     public int Version { get; init; } = CurrentVersion;
     public required List<Todo> Tasks { get; init; }
     public List<StickyNote> Notes { get; init; } = [];

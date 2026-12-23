@@ -30,7 +30,9 @@ The WPF window is a partial class split by interaction. The calendar rules, inde
 
 `data.path` selects the data directory. `settings.json` holds machine preferences. `tasks.json` and menu exports use the same schema. Version 4 adds `Templates` and standalone `Goals` to `Tasks`, `Notes` and `Tints`. A linked countdown stores its style on the task itself. The reader converts the legacy `Note` field into one note. Older calendars upgrade on save. Dates use `yyyy-MM-dd`. Future versions are rejected. Preserve compatibility fixtures when changing the schema.
 
-Each note stores one item per line in `Text`. The optional `CheckedLines` array contains zero-based line numbers. `Pinned` controls whether the window stays on top. Missing fields default to an empty array and false. The editor tracks completion on each row and recomputes indices at save time.
+Each note stores one item per line in `Text`. `CheckedLines` contains zero-based line numbers. `Pinned` controls whether the window stays on top. The editor tracks completion on each row and recomputes indices at save time.
+
+Version 5 adds `Pictures`. Each picture occupies an empty, unchecked line and references a SHA-256 identifier. Originals live in the selected data directory as `note-image-<id>.bin`. The app loads thumbnails for visible notes. On normal shutdown it retains images referenced by either the current calendar or its backup. Picture exports use one ZIP containing `tasks.json` and the referenced originals. Import reads only expected entries and verifies their contents. Calendars without images still save and export as version 4 JSON.
 
 The current format stores local calendar times without a timezone. Exported JSON is readable and unencrypted. The local backup is a single previous version, not an archive history. A manual import replaces the agenda after confirmation. Holiday updates never require a task upload.
 

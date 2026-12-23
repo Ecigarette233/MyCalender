@@ -478,7 +478,8 @@ public partial class MainWindow
         searchCheck.Task.GetAwaiter().GetResult();
         initial=cells.ToDictionary(p=>p.Key,p=>p.Value.Child);
         File.WriteAllText(sample,"""{"Version":2,"Tasks":[],"Note":"旧便签"}""");
-        Check(Storage.Parse<Agenda>(sample).Notes.Single() is { Text:"旧便签",Width:218,Height:322 },"legacy note");
+        Check(Storage.Parse<Agenda>(sample).Notes.Single() is { Text:"旧便签",Width:218,Height:322,
+            Marker:NoteMarker.Numbered,ShowChecks:true },"legacy note");
         NewNote();
         var first=agenda.Notes.Single().Id;
         var sticky=noteViews[first];
@@ -520,14 +521,38 @@ public partial class MainWindow
         sticky.Body.EndEdit();
         Check(SaveNote() && sticky.Body.Text==firstText && sticky.Body.CheckedLines.SequenceEqual(new[]{1}),
             "delete empty row without losing completion");
-        Check(ChangeNote(first,false,locked:true) && agenda.Notes[0].Left!=null,"lock note position");
-        ChangeNote(first,true);
-        ChangeNote(first,false);
+        void NoteCommand(string name)
+        {
+            var items=NoteMenu(first).Items.OfType<MenuItem>();
+            var command=items.Concat(items.SelectMany(m=>m.Items.OfType<MenuItem>())).Single(m=>m.Header as string==name);
+            command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            noteViews[first].Sheet.UpdateLayout();
+        }
+        NoteCommand("无序列表");
+        Check(Controls<TextBlock>(sticky.Body).Count(t=>t.Text=="•  ")==3 && sticky.Body.Text==firstText,"note bullets");
+        NoteCommand("无项目符号");
+        NoteCommand("显示勾选框");
+        Snapshot(sticky.Sheet,"note-plain");
+        Check(Controls<CheckBox>(sticky.Body).All(c=>c.Visibility==Visibility.Collapsed) &&
+            string.Join("\r\n",Controls<TextBlock>(sticky.Body).Where(t=>t.IsVisible).Select(t=>t.Text))==firstText &&
+            sticky.Body.CheckedLines.SequenceEqual(new[]{1}),"plain note retains completion");
+        Check(Storage.Parse<Agenda>(Storage.Items).Notes[0] is { Marker:NoteMarker.None,ShowChecks:false },
+            "persist per-note list and checkbox options");
+        NoteCommand("锁定位置和大小");
+        Check(agenda.Notes[0].Locked && agenda.Notes[0].Left!=null,"lock note position");
+        ChangeNote(first,n=>n with { Hidden=true });
+        ChangeNote(first,n=>n with { Hidden=false });
         Check(noteViews[first].Sheet is { ResizeMode:ResizeMode.NoResize,Width:282,Height:208 },"reopen locked note size");
         Check(noteViews[first].Sheet.Topmost && agenda.Notes[0].Locked && noteViews[first].Body.CheckedLines.SequenceEqual(new[]{1}),
             "reopen pinned checklist");
         NewNote();
         var second=agenda.Notes.Last().Id;
+        Check(agenda.Notes[1] is { Marker:NoteMarker.Numbered,ShowChecks:true } &&
+            Controls<CheckBox>(noteViews[first].Body).All(c=>c.Visibility==Visibility.Collapsed),"independent note styles");
+        NoteCommand("显示勾选框");
+        NoteCommand("有序列表");
+        Check(Controls<CheckBox>(noteViews[first].Body).ElementAt(1) is { IsChecked:true,Visibility:Visibility.Visible } &&
+            Controls<TextBlock>(noteViews[first].Body).Any(t=>t.Text=="2. " && t.IsVisible),"restore numbered checklist");
         TestSnap(noteViews[second].Sheet,noteViews[first].Sheet,v=>prefs.NoteSnap=v);
         noteViews[second].Body.EditLast();
         noteViews[second].Sheet.UpdateLayout();
@@ -535,7 +560,7 @@ public partial class MainWindow
         Check(SaveNote() && cells.All(p=>p.Value.Child==initial[p.Key]) &&
             Storage.Parse<Agenda>(Storage.Items).Notes[1].Text=="第二张","notes without grid refresh");
         Snapshot(noteViews[first].Sheet,"note");
-        ChangeNote(second,true);
+        ChangeNote(second,n=>n with { Hidden=true });
         Check(noteViews.Count==1 && agenda.Notes.Last().Hidden,"hide note");
         var manageCheck=Dispatcher.InvokeAsync(()=>
         {
@@ -546,7 +571,7 @@ public partial class MainWindow
         ManageNotes();
         manageCheck.Task.GetAwaiter().GetResult();
         Check(noteViews.Count==2 && noteViews[second].Body.Text=="第二张","reopen note");
-        ChangeNote(first,true,true);
+        ChangeNote(first,_=>null);
         Check(agenda.Notes.Single().Id==second,"delete note");
         Undo();
         Check(agenda.Notes.Count==2 && noteViews[first].Body.Text==firstText && noteViews[first].Sheet.Topmost &&
@@ -567,6 +592,7 @@ public partial class MainWindow
         Storage.Save(bad,new Settings { Gap=-1 });
         try { Storage.Parse<Settings>(bad); throw new Exception("Invalid settings accepted"); }
         catch (System.Text.Json.JsonException) { Console.WriteLine("Settings validation OK"); }
+        CheckPictureNotes();
         var oldFolder=Storage.Folder;
         var busy=Path.Combine(oldFolder,"busy");
         Directory.CreateDirectory(busy);
@@ -575,8 +601,118 @@ public partial class MainWindow
         catch (IOException) { Check(Storage.Folder==oldFolder,"reject busy folder"); }
         Storage.Relocate(Path.Combine(Storage.Folder,"new"),agenda,prefs);
         Check(Storage.Parse<Agenda>(Storage.Items).Tasks.Count==2,"relocate");
+        Check(NoteImages.Ids(agenda).Any() && NoteImages.Ids(agenda).All(key=>NoteImages.Load(key).PixelWidth==720),
+            "pictures move with data folder");
+        var kept=NoteImages.Ids(agenda).Single();
+        var empty=agenda with { Notes=[] };
+        Storage.Save(Storage.Items,empty);
+        NoteImages.Prune();
+        Check(File.Exists(NoteImages.PathFor(kept)),"backup retains removed pictures");
+        Storage.Save(Storage.Items,empty);
+        NoteImages.Prune();
+        Check(!File.Exists(NoteImages.PathFor(kept)),"release unused picture after backup rotates");
         File.WriteAllText(Storage.Items,"{");
         Check(Storage.Load(Storage.Items,new Agenda { Tasks=[] }).Tasks.Count==2,"backup");
+    }
+
+    private void CheckPictureNotes()
+    {
+        var visual=new DrawingVisual();
+        using(var context=visual.RenderOpen())
+        {
+            context.DrawRectangle(Brushes.AliceBlue,null,new Rect(0,0,720,400));
+            context.DrawRectangle(Brushes.Teal,null,new Rect(0,0,720,64));
+            for(int i=0;i<5;i++)
+                for(int j=0;j<3;j++)
+                    context.DrawRoundedRectangle(((i+j)%3) switch {
+                        0=>Brushes.PowderBlue,1=>Brushes.LightSteelBlue,_=>Brushes.PeachPuff },
+                        null,new Rect(14+140*i,80+105*j,128,89),6,6);
+        }
+        var bitmap=new RenderTargetBitmap(720,400,96,96,PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        var bytes=PictureData(new DataObject(DataFormats.Bitmap,bitmap))!;
+        var png=new DataObject("PNG",new MemoryStream(bytes));
+        Check(PictureData(png)!.SequenceEqual(bytes),"PNG clipboard preserves source bytes");
+        Check(PictureData(new DataObject(DataFormats.UnicodeText,"文字"))==null,"leave text paste alone");
+        var file=Path.Combine(Storage.Folder,"sample.png");
+        File.WriteAllBytes(file,bytes);
+        var drop=new DataObject(DataFormats.FileDrop,new[]{file});
+        AddPicture(PictureData(drop)!);
+        var photo=agenda.Notes.Last();
+        string key=photo.Pictures.Single().Id;
+        var view=noteViews[photo.Id];
+        File.Delete(file);
+        Check(photo.Photo && NoteImages.Load(key).PixelWidth==720 && NoteImages.Load(key,180).PixelWidth==180,
+            "independent picture copy and thumbnail");
+        void AwaitPicture(NoteList body)
+        {
+            var deadline=DateTime.UtcNow.AddSeconds(5);
+            while(DateTime.UtcNow<deadline)
+            {
+                Dispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);
+                if(Controls<Image>(body).Any(image=>image.Source!=null)) return;
+                System.Threading.Thread.Sleep(10);
+            }
+            throw new Exception("Picture did not load");
+        }
+        AwaitPicture(view.Body);
+        Snapshot(view.Sheet,"picture-note");
+        Check(view.Pin.TranslatePoint(new Point(),view.Sheet).Y<1,"picture toolbar stays above content");
+        ToggleNoteHeader(photo.Id);
+        view.Sheet.UpdateLayout();
+        Snapshot(view.Sheet,"picture-only");
+        Check(!view.Pin.IsVisible && view.Body.Photo && Controls<Image>(view.Body).Single().ActualHeight>100,
+            "borderless standalone picture");
+        var previewCheck=Dispatcher.InvokeAsync(()=>{
+            var preview=view.Sheet.OwnedWindows.Cast<Window>().Single();
+            try
+            {
+                Click(preview,"查看原始大小");
+                Check(Controls<Image>(preview).Single().Source.Width>0,"original image preview");
+            }
+            finally { preview.Close(); }
+        },DispatcherPriority.ApplicationIdle);
+        DoubleClick(Controls<Image>(view.Body).Single());
+        Check(previewCheck.Task.IsCompleted,"double click opens preview");
+        previewCheck.Task.GetAwaiter().GetResult();
+        view.Body.EditLast();
+        Controls<TextBox>(view.Body).Single().Text="课程表";
+        view.Body.EndEdit();
+        Check(SaveNote() && !view.Body.Photo && view.Pin.IsVisible,"add caption to photo");
+        var first=agenda.Notes.First();
+        var mixed=noteViews[first.Id];
+        mixed.Body.EditRow(0);
+        AddPicture(bytes,first.Id);
+        AwaitPicture(mixed.Body);
+        mixed.Sheet.Height=310;
+        Snapshot(mixed.Sheet,"mixed-note");
+        Check(mixed.Body.Pictures.Single()==new NotePicture(1,key) && mixed.Body.CheckedLines.SequenceEqual(new[]{2})
+            && Controls<TextBlock>(mixed.Body).Count(t=>t.Text=="2. ")==1 &&
+            Directory.GetFiles(Storage.Folder,"note-image-*.bin").Length==1,"inline picture, numbering, checkmarks and deduplication");
+        mixed.Body.RemovePicture(1);
+        Check(SaveNote() && mixed.Body.Text==first.Text && mixed.Body.CheckedLines.SequenceEqual(first.CheckedLines),
+            "remove only image");
+        Undo();
+        Check(mixed.Body.Pictures.Single().Id==key,"undo image removal");
+        var zip=Path.Combine(Storage.Folder,"sample.zip");
+        Storage.Export(zip,agenda);
+        Check(NoteImages.Import(zip,_=>false)==null,"decline archive import");
+        File.Delete(NoteImages.PathFor(key));
+        var incoming=NoteImages.Import(zip,_=>true)!;
+        Check(incoming.Notes[0].Pictures.Single().Id==key && File.ReadAllBytes(NoteImages.PathFor(key)).SequenceEqual(bytes)
+            && Storage.Parse<Agenda>(Storage.Items).Notes[0].Pictures.Single().Id==key,"single file picture archive round trip");
+        using(var archive=new System.IO.Compression.ZipArchive(File.Open(zip,FileMode.Open),System.IO.Compression.ZipArchiveMode.Update))
+        {
+            archive.GetEntry(NoteImages.Name(key))!.Delete();
+            using var stream=archive.CreateEntry(NoteImages.Name(key)).Open();
+            stream.WriteByte(0);
+        }
+        try { NoteImages.Import(zip,_=>true); throw new Exception("Damaged image imported"); }
+        catch(InvalidDataException) { Check(NoteImages.Load(key).PixelWidth==720,"corrupt archive leaves original intact"); }
+        Check(!NoteImages.ValidRows(new StickyNote { Pictures=[new NotePicture(0,"../x")] }) &&
+            !NoteImages.ValidRows(first with { Pictures=[new NotePicture(800,key)] }),"reject invalid picture references");
+        try { NoteImages.Store([1,2,3]); throw new Exception("Accepted corrupt image"); }
+        catch(InvalidDataException) { Check(File.ReadAllBytes(NoteImages.PathFor(key)).SequenceEqual(bytes),"reject non-image"); }
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -709,7 +845,7 @@ public partial class MainWindow
         Check(card.Topmost && goal.Style.Locked && goal.Style.Left!=null,"standalone pinned locked goal");
         Check(Controls<TextBlock>(card).SelectMany(t=>t.Inlines.OfType<System.Windows.Documents.Run>()).Any(r=>r.Text=="18"),"day count");
         var loaded=Storage.Parse<Agenda>(Storage.Items);
-        Check(loaded.Version==4 && loaded.Templates.Single().Fields[1]=="座位号" && loaded.Goals.Single()==goal,"v4 portable templates and countdowns");
+        Check(loaded.Version==Agenda.CurrentVersion && loaded.Templates.Single().Fields[1]=="座位号" && loaded.Goals.Single()==goal,"v4 portable templates and countdowns");
         Dialog(()=>Preferences(SettingsPage.Goals),w=>{
             Snapshot(w,"countdown-settings");
             Check(!Controls<TextBlock>(w).Any(t=>t.Text.Contains(goal.Title)),"preferences separate from goal list");

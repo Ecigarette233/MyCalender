@@ -31,6 +31,7 @@ public partial class MainWindow : Window
     internal MainWindow(Task<Settings> settings, Task<Agenda> items)
     {
         InitializeComponent();
+        PictureInput(this);
         ShowActivated = false;
         prefs = settings.GetAwaiter().GetResult();
         noteDelay.Tick+=(_,_)=>SaveNote();
@@ -229,6 +230,7 @@ public partial class MainWindow : Window
         tray.Dispose();
         icon?.Dispose();
         trayMenu.Dispose();
+        if(closing && !notesDirty) NoteImages.Prune();
         base.OnClosed(e);
     }
 

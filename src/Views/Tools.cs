@@ -113,20 +113,22 @@ public partial class MainWindow
         if (!SaveNote()) return;
         using var picker=new System.Windows.Forms.FolderBrowserDialog { Description="选择空的数据目录，原目录保留为备份" };
         if (picker.ShowDialog()!=System.Windows.Forms.DialogResult.OK) return;
-        try {Storage.Relocate(picker.SelectedPath,agenda,prefs);}
+        try {Storage.Relocate(picker.SelectedPath,agenda,prefs,history.Concat(future).ToArray());}
         catch(Exception e) {MessageBox.Show(owner,e.Message,"迁移未完成");}
     }
 
     private void Export(Window owner)
     {
         if (!SaveNote()) return;
-        var dialog=new SaveFileDialog { Filter="MyCalender 存档|*.json",FileName=$"MyCalender-{DateTime.Today:yyyyMMdd}" };
+        bool pictures=NoteImages.Ids(agenda).Any();
+        var dialog=new SaveFileDialog { Filter=pictures ? "MyCalender 图文存档|*.zip" : "MyCalender 存档|*.json",
+            DefaultExt=pictures ? ".zip" : ".json",FileName=$"MyCalender-{DateTime.Today:yyyyMMdd}" };
         if(dialog.ShowDialog(owner)!=true) return;
         try
         {
             if (Path.GetDirectoryName(dialog.FileName)!.Equals(Storage.Folder,StringComparison.OrdinalIgnoreCase))
                 throw new IOException("请选择数据目录以外的位置存放备份。");
-            Storage.Save(dialog.FileName,agenda,backup:false);
+            Storage.Export(dialog.FileName,agenda);
         }
         catch(Exception e) {MessageBox.Show(owner,e.Message,"导出失败");}
     }
@@ -134,14 +136,14 @@ public partial class MainWindow
     private void Import(Window owner)
     {
         if (!SaveNote()) return;
-        var dialog=new OpenFileDialog { Filter="MyCalender 存档|*.json" };
+        var dialog=new OpenFileDialog { Filter="MyCalender 存档|*.json;*.zip" };
         if(dialog.ShowDialog(owner)!=true)return;
         try
         {
-            var incoming=Storage.Parse<Agenda>(dialog.FileName);
-            if(MessageBox.Show(owner,$"用存档中的 {incoming.Tasks.Count} 条任务、{incoming.Notes.Count} 张便签、{incoming.Goals.Count} 个独立倒数日、{incoming.Templates.Count} 个模板和日期底色替换当前内容？可用 Ctrl+Z 撤销。",
-                "导入存档",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes)
-                Commit(incoming);
+            var incoming=NoteImages.Import(dialog.FileName,a=>MessageBox.Show(owner,
+                $"用存档中的 {a.Tasks.Count} 条任务、{a.Notes.Count} 张便签、{NoteImages.Ids(a).Count()} 张图片、{a.Goals.Count} 个独立倒数日、{a.Templates.Count} 个模板和日期底色替换当前内容？可用 Ctrl+Z 撤销。",
+                "导入存档",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes);
+            if(incoming!=null) Commit(incoming);
         }
         catch(Exception e) { MessageBox.Show(owner,e.Message,"无法读取备份"); }
     }
