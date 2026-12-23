@@ -13,18 +13,6 @@ namespace MyCalender;
 
 public partial class MainWindow
 {
-    private void PicturesClick(object sender,RoutedEventArgs e)
-    {
-        var menu=new ContextMenu { PlacementTarget=(FrameworkElement)sender,
-            Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom };
-        MenuItem(menu,"添加图片",()=>ChoosePicture(this),!privateMode).Icon=Icon("\uEB9F");
-        MenuItem(menu,"粘贴图片",()=>PastePicture(this,null,true),!privateMode,"Ctrl+V").Icon=Icon("\uE77F");
-        menu.Items.Add(new Separator());
-        MenuItem(menu,"管理图片",()=>ManageCards(true),!privateMode).Icon=Icon("\uE8A9");
-        MenuItem(menu,"图片设置",()=>Preferences(SettingsPage.Pictures)).Icon=Icon("\uE713");
-        menu.IsOpen=true;
-    }
-
     private void ToggleNoteHeader(Guid id) => ChangeNote(id,n=>n with {
         HideTitle=!n.HideTitle,
         Height=n.Locked ? n.Height : Math.Max(StickyNote.MinHeight,n.Height+(n.HideTitle ? 32 : -32))
@@ -59,11 +47,26 @@ public partial class MainWindow
 
     private void ChoosePicture(Window owner,Guid? id=null)
     {
-        var dialog=new OpenFileDialog { Title=id==null ? "添加桌面图片" : "插入图片",
+        var dialog=new OpenFileDialog { Title=id==null ? "添加桌面图片" : "更换图片",
             Filter="图片|*.png;*.jpg;*.jpeg;*.bmp" };
         if(dialog.ShowDialog(owner)!=true) return;
-        try { AddPicture(PictureFile(dialog.FileName),id); }
+        try
+        {
+            var bytes=PictureFile(dialog.FileName);
+            if(id is Guid target) ReplacePicture(target,bytes);
+            else AddPicture(bytes);
+        }
         catch(Exception e) when(PictureError(e)) { MessageBox.Show(owner,e.Message,"无法添加图片"); }
+    }
+
+    private void ReplacePicture(Guid id,byte[] bytes)
+    {
+        if(privateMode || closing || !SaveNote()) return;
+        ChangeNote(id,n=>{
+            if(!n.Photo) return n;
+            string key=NoteImages.Store(bytes);
+            return key==n.Pictures[0].Id ? n : n with { Pictures=[new NotePicture(0,key)] };
+        });
     }
 
     private bool PastePicture(Window owner,Guid? id,bool explicitPaste=false)
@@ -99,11 +102,17 @@ public partial class MainWindow
             SaveNote();
             return;
         }
+        var size=PictureSize(key,!prefs.PictureTitle);
+        AddNote(new StickyNote { Pictures=[new NotePicture(0,key)],HideTitle=!prefs.PictureTitle,Locked=prefs.PictureLocked,
+            Width=size.Width,Height=size.Height });
+    }
+
+    private static Size PictureSize(string key,bool hideTitle)
+    {
         var thumb=NoteImages.Load(key,480);
         double scale=Math.Min(356.0/thumb.PixelWidth,412.0/thumb.PixelHeight);
-        AddNote(new StickyNote { Pictures=[new NotePicture(0,key)],HideTitle=!prefs.PictureTitle,Locked=prefs.PictureLocked,
-            Width=Math.Max(StickyNote.MinWidth,Math.Round(thumb.PixelWidth*scale)),
-            Height=Math.Max(StickyNote.MinHeight,Math.Round(thumb.PixelHeight*scale)+(prefs.PictureTitle ? 32 : 0)) });
+        return new Size(Math.Max(StickyNote.MinWidth,Math.Round(thumb.PixelWidth*scale)),
+            Math.Max(StickyNote.MinHeight,Math.Round(thumb.PixelHeight*scale)+(hideTitle ? 0 : 32)));
     }
 
     private void PictureInput(Window window,Guid? id=null,NoteList? body=null)

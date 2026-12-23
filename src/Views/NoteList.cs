@@ -57,7 +57,6 @@ internal sealed class NoteList : StackPanel
         .OfType<NoteLineStyle>().ToArray();
     internal bool Photo => Children.Count==1 && Rows.First().Picture!=null;
     internal Action<string>? ShowPicture;
-    internal Action? OpenPhotoMenu;
     internal void FitPhoto(double height)
     {
         foreach(var row in Rows)
@@ -223,7 +222,7 @@ internal sealed class NoteList : StackPanel
             try { image.Source=await Task.Run(()=>NoteImages.Load(id,960)); }
             catch(Exception e) when(e is IOException or InvalidDataException or UnauthorizedAccessException)
             {
-                row.Content.Child=UI.Label("图片不可用 · 右键移除",12,ink);
+                row.Content.Child=UI.Label("图片不可用 · 右键处理",12,ink);
             }
         };
         row.MouseLeftButtonDown+=(_,e)=>{
@@ -232,8 +231,8 @@ internal sealed class NoteList : StackPanel
             ShowPicture?.Invoke(id);
         };
         row.MouseRightButtonUp+=(_,e)=>{
+            if(Photo) return;
             e.Handled=true;
-            if(Photo) { OpenPhotoMenu?.Invoke(); return; }
             var menu=new ContextMenu { PlacementTarget=row };
             UI.MenuItem(menu,"查看原图",()=>ShowPicture?.Invoke(id));
             UI.MenuItem(menu,"在上方添加文字",()=>AddText(Children.IndexOf(row)));
@@ -318,6 +317,13 @@ internal sealed class NoteList : StackPanel
         editing=null;
         row.Content.Child=row.Label;
         StyleRow(row);
+    }
+
+    internal void EditFirst()
+    {
+        int index=Rows.TakeWhile(r=>r.Picture!=null).Count();
+        if(index<Children.Count) EditRow(index);
+        else EditLast();
     }
 
     internal void EditLast()

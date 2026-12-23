@@ -198,6 +198,7 @@ internal static class Storage
                 s.GoalSize is <20 or >56 || s.GoalShade is <5 or >100 ||
                 s.TodayBorder is <1 or >4 || string.IsNullOrWhiteSpace(s.Font))
                 throw new JsonException("设置文件无效。");
+            s.Past=Math.Min(s.Past,s.Rows-1);
             foreach (var color in new[]{s.Text,s.Background,s.Highlight,s.NoteColor,s.GoalColor}) ValidateColor(color);
         }
         return result;

@@ -1,7 +1,9 @@
+param([switch]$Preview)
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot)
 $stage = Join-Path $PWD ('.tools/stage-' + [guid]::NewGuid().ToString('N'))
 $dest = Join-Path $PWD 'dist'
+if ($Preview) { $dest = Join-Path $dest 'preview' }
 $env:TEMP = Join-Path $PWD '.tools/cache'
 $env:TMP = $env:TEMP
 New-Item -ItemType Directory -Path $stage,$dest,$env:TEMP -Force | Out-Null
@@ -15,7 +17,7 @@ $manifest = "$stage.txt"
 Get-ChildItem -LiteralPath $stage -File -Recurse | ForEach-Object {
     $_.FullName.Substring($stage.Length+1)
 } | Set-Content -LiteralPath $manifest -Encoding UTF8
-$common = @('/nologo','/target:winexe','/platform:x64','/codepage:65001','/optimize','/win32icon:src\Assets\MyCalender.ico','/resource:src\Assets\MyCalender.ico,logo')
+$common = @('/nologo','/target:winexe','/platform:x64','/codepage:65001','/optimize','/win32icon:src\Assets\MyCalender.ico')
 & $compiler @common /resource:installer\Finish.ps1,finish "/resource:$manifest,files" "/out:$stage\Uninstall.exe" installer\Uninstall.cs installer\Shortcut.cs installer\Dialog.cs
 if ($LASTEXITCODE) { throw 'Uninstaller compilation failed' }
 Remove-Item -LiteralPath $manifest

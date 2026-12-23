@@ -26,7 +26,7 @@ public partial class MainWindow
         {
             var due=Upcoming().Where(t=>t.When>lastCheck && t.When<=now).Select(t=>t.Title).ToArray();
             if (due.Length>0)
-                tray.ShowBalloonTip(8000,due.Length==1 ? "MyCalender" : $"MyCalender · {due.Length} 项提醒",
+                EnsureTray().ShowBalloonTip(8000,due.Length==1 ? "MyCalender" : $"MyCalender · {due.Length} 项提醒",
                     ReminderText(due),System.Windows.Forms.ToolTipIcon.Info);
         }
         lastCheck=now;

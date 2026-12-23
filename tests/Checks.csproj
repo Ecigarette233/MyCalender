@@ -8,6 +8,7 @@
     <Compile Include="../src/**/*.cs" Exclude="../src/bin/**;../src/obj/**"/>
     <ApplicationDefinition Include="../src/App.xaml" Link="App.xaml" />
     <Page Include="../src/Views/MainWindow.xaml" Link="Views/MainWindow.xaml"/>
+    <None Include="../src/Assets/MyCalender.ico" Link="MyCalender.ico" CopyToOutputDirectory="PreserveNewest"/>
     <None Include="../src/Assets/Holidays/*" Link="Holidays/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
   </ItemGroup>
 </Project>

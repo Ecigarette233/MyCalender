@@ -19,18 +19,21 @@ public partial class MainWindow
     private bool privateMode;
     private SolidColorBrush glass = Paint("#16212C",.39);
     private SolidColorBrush foreground = Brushes.White;
+    private DateTime visibleStart,visibleEnd;
     private IEnumerable<Todo> OnDay(DateTime day) => index.OnDay(day);
 
     private void Render()
     {
         var layout = Dates.Layout(focus, prefs);
         int rows = layout.GetLength(0), columns = layout.GetLength(1);
+        visibleStart=layout[0,0];
+        visibleEnd=layout[rows-1,columns-1];
         bool full = prefs.View == 1;
         bool teaching=prefs.TeachingWeeks && prefs.Semester!=null;
         bool showWeek = (prefs.WeekNumbers || teaching) && prefs.View != 3;
         int offset = showWeek ? 1 : 0;
         UpdateHeader();
-        glass = Paint(prefs.Background,Math.Max(.004,prefs.Shade/100.0));
+        glass = new SolidColorBrush((Color)ColorConverter.ConvertFromString(prefs.Background)) { Opacity=Math.Max(.004,prefs.Shade/100.0) };
         foreground = Paint(prefs.Text);
         inks.Clear();
         for (int i=0;i<Palette.Length;i++) inks[i] = i == 0 ? foreground : Paint(Palette[i]);
@@ -108,8 +111,21 @@ public partial class MainWindow
         Heading.FontSize=compact ? 12 : 14;
         Heading.Width=compact ? 114 : 182;
         Heading.Padding=new Thickness(3,4,3,4);
-        Heading.Content=full && (focus.Year!=today.Year || focus.Month!=today.Month)
-            ? focus.ToString("yyyy年M月",language) : (full ? today : focus).ToString(compact ? "M月d日 ddd" : "yyyy年M月d日  dddd",language);
+        if(prefs.View==0)
+        {
+            string endFormat=visibleStart.Year==visibleEnd.Year ? "MM.dd" : "yyyy.MM.dd";
+            string range=visibleStart.ToString("yyyy.MM.dd",language)+" – "+visibleEnd.ToString(endFormat,language);
+            Heading.Content=compact ? visibleStart.ToString("M/d",language)+" – "+visibleEnd.ToString("M/d",language) : range;
+            Heading.ToolTip=range+" · 选择日期 · Home 回到今天";
+        }
+        else
+        {
+            Heading.Content=full && (focus.Year!=today.Year || focus.Month!=today.Month)
+                ? focus.ToString("yyyy年M月",language) : (full ? today : focus).ToString(compact ? "M月d日 ddd" : "yyyy年M月d日  dddd",language);
+            Heading.ToolTip="选择日期 · Home 回到今天";
+        }
+        PrevPage.ToolTip=prefs.View switch { 1=>"上个月  Page Up",3=>"前一天  Page Up",_=>"上一周  Page Up" };
+        NextPage.ToolTip=prefs.View switch { 1=>"下个月  Page Down",3=>"后一天  Page Down",_=>"下一周  Page Down" };
         foreach(Button mode in LeftTools.Children)
         {
             bool active=(mode==MonthMode)==(prefs.View<2);
@@ -196,18 +212,17 @@ public partial class MainWindow
 
     private void Fill(Border cell, DateTime day)
     {
-        var body = new Grid();
-        body.RowDefinitions.Add(new RowDefinition { Height=GridLength.Auto });
-        body.RowDefinitions.Add(new RowDefinition());
-        cell.Child = body;
-        var top = new DockPanel { LastChildFill=false,Margin=new Thickness(0,0,0,2) };
         var label = Label(day.Day == 1 && prefs.View != 1 ? day.ToString("M/d", CultureInfo.InvariantCulture)
             : day.Day.ToString(),prefs.DaySize,foreground);
+        label.VerticalAlignment=VerticalAlignment.Top;
         if (prefs.View == 1 && day.Month != focus.Month) label.Opacity = .55;
         if (day==today) label.FontWeight=FontWeights.Bold;
-        top.Children.Add(label);
+        FrameworkElement header=label;
         if (prefs.Holidays && holidays.Get(day) is { } holiday)
         {
+            var top = new DockPanel { LastChildFill=false };
+            top.Children.Add(label);
+            header=top;
             var tag = new Border
             {
                 Background=Paint(holiday.IsOffDay ? "#169857":"#C5623D"), Padding=new Thickness(3,0,3,1),
@@ -224,13 +239,23 @@ public partial class MainWindow
             }
             top.Children.Add(tag);
         }
-        Add(body,top,0);
+        cell.Child=header;
         if (privateMode) return;
         var tasks = OnDay(day).Where(t=>prefs.ShowDone || !t.Finished(day));
         if (prefs.Sink) tasks = tasks.OrderBy(t=>t.Finished(day));
-        var list = new StackPanel();
-        foreach (var task in tasks) list.Children.Add(Row(task,day,list.Children.Count+1,cell));
-        if (list.Children.Count == 0) return;
+        StackPanel? list=null;
+        foreach (var task in tasks)
+        {
+            list ??= new StackPanel();
+            list.Children.Add(Row(task,day,list.Children.Count+1,cell));
+        }
+        if (list==null) return;
+        var body = new Grid();
+        body.RowDefinitions.Add(new RowDefinition { Height=GridLength.Auto });
+        body.RowDefinitions.Add(new RowDefinition());
+        cell.Child=body;
+        header.Margin=new Thickness(0,0,0,2);
+        Add(body,header,0);
         // A focusable ScrollViewer consumes clicks in the space below the last task.
         Add(body,new ScrollViewer { Content=list, Focusable=false, HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility=ScrollBarVisibility.Auto },0,1);

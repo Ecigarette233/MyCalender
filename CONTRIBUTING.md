@@ -17,6 +17,12 @@ The desktop checks open temporary windows and use synthetic data under `tests/bi
 
 Before submitting a change, run the checks, review the diff and explain the user-visible result. Include a regression check for behavioral fixes. For display changes inspect the generated PNGs at different window sizes. Never attach personal calendars, local paths or screenshots of real tasks. Keep Chinese interface text in the views and use English file names.
 
+## Local verification
+
+After building the checks in Release mode, run `tests\bin\Release\net48\Checks.exe --benchmark` several times. This offline probe measures process start through the first WPF render with an empty test calendar, then reports mean layout time over 40 page changes. It includes test initialization and excludes desktop shortcut launch time. Successful runs remove their isolated data directories.
+
+Run `./scripts/package.ps1 -Preview` to create a local installer and checksum in `dist/preview` without replacing the release installer.
+
 ## Publishing
 
 Use three numeric components in the project file. Increase the major number for incompatible changes, the minor number for compatible features and the patch number for fixes. For example, `1.1.0`, `1.1.1` and `1.2.0` use tags `v1.1`, `v1.1.1` and `v1.2`. Never reuse a published tag. The optional `Checks.exe --check-updates` probe contacts the live Releases API. The regular tests run offline.

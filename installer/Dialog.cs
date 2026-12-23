@@ -25,8 +25,8 @@ namespace MyCalenderSetup
             form.BackColor=Color.White;
             form.ForeColor=Ink;
             form.Text="MyCalender";
-            using(var stream=typeof(Dialog).Assembly.GetManifestResourceStream("logo"))
-                form.Icon=new Icon(stream,48,48);
+            var location=typeof(Dialog).Assembly.Location;
+            if(location.Length>0) form.Icon=Icon.ExtractAssociatedIcon(location) ?? SystemIcons.Application;
             form.Controls.Add(new PictureBox { Location=new Point(28,25),Size=new Size(44,44),
                 SizeMode=PictureBoxSizeMode.Zoom,Image=form.Icon.ToBitmap() });
             form.Controls.Add(new Label { Text=title,Font=new Font(form.Font.FontFamily,15,FontStyle.Bold),

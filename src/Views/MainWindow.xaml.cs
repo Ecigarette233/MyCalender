@@ -18,17 +18,16 @@ public partial class MainWindow : Window
     private Settings prefs;
     private Agenda agenda = null!;
     private TaskIndex index = null!;
-    private readonly HolidayCalendar holidays = new();
+    private HolidayCalendar holidays = null!;
     private DateTime focus = Dates.Today;
     private DateTime today = Dates.Today;
     private readonly DispatcherTimer saveDelay = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private readonly DispatcherTimer clock = new();
-    private readonly Forms.NotifyIcon tray = new();
-    private readonly Forms.ContextMenuStrip trayMenu = new();
+    private Forms.NotifyIcon? tray;
     private bool dirty;
     private bool closing;
 
-    internal MainWindow(Task<Settings> settings, Task<Agenda> items)
+    internal MainWindow(Task<Settings> settings, Task<(Agenda,HolidayCalendar)> items)
     {
         InitializeComponent();
         PictureInput(this);
@@ -42,13 +41,13 @@ public partial class MainWindow : Window
         Top = prefs.Top ?? area.Top + (area.Height - Height)/2;
         saveDelay.Tick += (_,_) => SaveSettings();
         clock.Tick += (_,_) => Tick();
-        holidays.Changed += () => { if (!closing) { Render(); Schedule(); UpdateGoals(); } };
         Loaded += Start;
         void Start(object sender, RoutedEventArgs args)
         {
             Loaded -= Start;
-            try { agenda = items.GetAwaiter().GetResult(); }
+            try { (agenda,holidays) = items.GetAwaiter().GetResult(); }
             catch (Exception error) { App.StartupFailed(error); return; }
+            holidays.Changed += () => { if (!closing) { Render(); Schedule(); UpdateGoals(); } };
             index = new TaskIndex(agenda.Tasks,holidays);
             Ready();
             if (Storage.Recovery.Length > 0) MessageBox.Show(this,Storage.Recovery, "MyCalender");
@@ -67,25 +66,34 @@ public partial class MainWindow : Window
             Left = SystemParameters.WorkArea.Left + 10;
             Top = SystemParameters.WorkArea.Top + 10;
         }
-        tray.Icon = Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location) ?? Drawing.SystemIcons.Application;
-        tray.Text = "MyCalender";
-        trayMenu.Items.Add("显示日历", null, (_,_) => Restore());
-        trayMenu.Items.Add("设置", null, (_,_) => { Restore(); Preferences(); });
-        trayMenu.Items.Add("退出", null, (_,_) => Close());
-        tray.ContextMenuStrip = trayMenu;
-        tray.MouseClick += (_,e) => { if (e.Button == Forms.MouseButtons.Left) Restore(); };
-        tray.Visible = true;
-        SystemEvents.TimeChanged += TimeChanged;
-        SystemEvents.PowerModeChanged += PowerChanged;
         ApplyCalendar();
         Tick(startup:true);
         Dispatcher.InvokeAsync(() =>
         {
             if (closing) return;
+            EnsureTray();
+            SystemEvents.TimeChanged += TimeChanged;
+            SystemEvents.PowerModeChanged += PowerChanged;
             UpdateNotes();
             UpdateGoals();
             if (prefs.CheckUpdates) CheckForUpdates();
         },DispatcherPriority.Background);
+    }
+
+    // Only an immediately due reminder needs the tray before the first frame.
+    private Forms.NotifyIcon EnsureTray()
+    {
+        if(tray!=null) return tray;
+        var menu=new Forms.ContextMenuStrip();
+        menu.Items.Add("显示日历",null,(_,_)=>Restore());
+        menu.Items.Add("设置",null,(_,_)=>{ Restore(); Preferences(); });
+        menu.Items.Add("退出",null,(_,_)=>Close());
+        tray=new Forms.NotifyIcon {
+            Icon=Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location) ?? Drawing.SystemIcons.Application,
+            Text="MyCalender",ContextMenuStrip=menu,Visible=true
+        };
+        tray.MouseClick+=(_,e)=>{ if(e.Button==Forms.MouseButtons.Left) Restore(); };
+        return tray;
     }
 
     private bool checkingUpdates;
@@ -226,10 +234,10 @@ public partial class MainWindow : Window
         saveDelay.Stop();
         SystemEvents.TimeChanged -= TimeChanged;
         SystemEvents.PowerModeChanged -= PowerChanged;
-        var icon = tray.Icon;
-        tray.Dispose();
+        var icon = tray?.Icon;
+        tray?.ContextMenuStrip?.Dispose();
+        tray?.Dispose();
         icon?.Dispose();
-        trayMenu.Dispose();
         if(closing && !notesDirty) NoteImages.Prune();
         base.OnClosed(e);
     }
@@ -254,8 +262,8 @@ public partial class MainWindow : Window
     }
 
     private void GoToday(object? sender, RoutedEventArgs? e) => Navigate(Dates.Today);
-    private void ToMonth(object sender, RoutedEventArgs e) => SwitchView(1);
-    private void ToWeek(object sender, RoutedEventArgs e) => SwitchView(2);
+    private void ToMonth(object sender, RoutedEventArgs e) { if(prefs.View!=1) SwitchView(1); }
+    private void ToWeek(object sender, RoutedEventArgs e) { if(prefs.View!=2) SwitchView(2); }
     private void SwitchView(int view)
     {
         prefs.View = view;
@@ -272,6 +280,13 @@ public partial class MainWindow : Window
         if (date.Year is < 1901 or > 2199) return;
         focus = date;
         Render();
+    }
+
+    private void ShowSavedDate(DateTime day)
+    {
+        if(day==focus || (prefs.View==0 && cells.ContainsKey(day))) return;
+        if(prefs.View==1 && day.Year==focus.Year && day.Month==focus.Month) focus=day;
+        else Navigate(day);
     }
 
     private void Keys(object sender, KeyEventArgs e)

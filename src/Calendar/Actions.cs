@@ -65,17 +65,24 @@ public partial class MainWindow
         history.Add(old);
     }
 
-    private void Replace(Todo old, Todo? replacement)
+    private void Replace(Todo old, Todo replacement)
     {
         var list = agenda.Tasks.ToList();
         int index = list.FindIndex(t=>t.Id == old.Id);
         if (index < 0) return;
-        if (replacement == null) list.RemoveAt(index);
-        else list[index] = replacement;
+        list[index] = replacement;
         Commit(agenda with { Tasks=list });
     }
 
     private static Todo Skip(Todo item, DateTime date) => item with { Skipped = [..item.Skipped,date] };
+
+    // Both the day editor and the task menu remove one occurrence by default.
+    private static void RemoveTask(List<Todo> tasks,int index,DateTime day,bool series=false)
+    {
+        var task=tasks[index];
+        if(series || task.Repeat==Repeat.None) tasks.RemoveAt(index);
+        else tasks[index]=Skip(task,day);
+    }
 
     private void Move(Todo task, DateTime from, DateTime to, Todo? before)
     {
@@ -121,19 +128,39 @@ public partial class MainWindow
 
     private void TaskMenu(Todo task, DateTime day, Border cell)
     {
+        TaskCommands(task,day,cell).IsOpen=true;
+    }
+
+    private ContextMenu TaskCommands(Todo task,DateTime day,Border cell)
+    {
         var menu=new ContextMenu();
-        MenuItem(menu,"编辑",()=>Edit(day,cell,task.Id));
-        MenuItem(menu,task.Countdown ? "取消倒数日" : "设为倒数日",()=>Replace(task,task with {
-            Countdown=!task.Countdown,Card=task.Countdown ? null : DefaultCard() }));
-        MenuItem(menu,task.Finished(day) ? "取消完成" : "标为完成",()=>Replace(task,task.Toggle(day)));
-        MenuItem(menu,"复制任务",()=>copied=task.Single(day,day));
-        MenuItem(menu,"移到明天",()=>Move(task,day,day.AddDays(1),null));
-        MenuItem(menu,"删除本次",()=>Replace(task,task.Repeat==Repeat.None ? null : Skip(task,day)));
-        if (task.Repeat!=Repeat.None) MenuItem(menu,"删除整个重复系列",()=>
+        MenuItem(menu,"编辑任务",()=>Edit(day,cell,task.Id)).Icon=Icon("\uE70F");
+        MenuItem(menu,task.Finished(day) ? "取消完成" : "标为完成",()=>Replace(task,task.Toggle(day))).Icon=Icon("\uE73E");
+        MenuItem(menu,task.Countdown ? "取消倒数日" : "设为倒数日",()=>{
+            if(task.Countdown) RemoveGoal(this,new Goal(task.Id,day,task.Title,task.Card ?? DefaultCard()));
+            else Replace(task,task with { Countdown=true,Card=DefaultCard() });
+        }).Icon=Icon("\uE916");
+        menu.Items.Add(new Separator());
+        MenuItem(menu,"复制任务",()=>copied=task.Single(day,day)).Icon=Icon("\uE8C8");
+        MenuItem(menu,"移到明天",()=>Move(task,day,day.AddDays(1),null),day<new DateTime(2199,12,31)).Icon=Icon("\uE72A");
+        menu.Items.Add(new Separator());
+        void Delete(bool series)
         {
-            if (MessageBox.Show(this,"删除整个重复系列？","MyCalender",MessageBoxButton.YesNo)==MessageBoxResult.Yes)
-                Replace(task,null);
-        });
-        menu.IsOpen=true;
+            if(series && !ConfirmRemoval(this,"删除整个重复系列及所有日期的记录？")) return;
+            var tasks=agenda.Tasks.ToList();
+            int i=tasks.FindIndex(t=>t.Id==task.Id);
+            if(i<0) return;
+            RemoveTask(tasks,i,day,series);
+            Commit(agenda with { Tasks=tasks });
+        }
+        if(task.Repeat==Repeat.None) MenuItem(menu,"删除任务",()=>Delete(false)).Icon=Icon("\uE74D");
+        else
+        {
+            var remove=new MenuItem { Header="删除任务",Icon=Icon("\uE74D") };
+            MenuItem(remove,"仅删除本次",()=>Delete(false));
+            MenuItem(remove,"删除整个重复系列",()=>Delete(true));
+            menu.Items.Add(remove);
+        }
+        return menu;
     }
 }

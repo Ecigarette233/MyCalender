@@ -12,10 +12,10 @@ internal sealed class HolidayCalendar
 {
     internal sealed record Holiday(DateTime Date, string Name, bool IsOffDay);
     private sealed record Schedule(int Year, Holiday[] Days);
-    private static readonly HttpClient Client = new()
+    private static readonly Lazy<HttpClient> Client = new(()=>new HttpClient
     {
         Timeout = TimeSpan.FromSeconds(10), MaxResponseContentBufferSize = 256000
-    };
+    });
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly Dictionary<int, Dictionary<DateTime, Holiday>> years = [];
     private readonly Dictionary<int, DateTime> retry = [];
@@ -71,7 +71,7 @@ internal sealed class HolidayCalendar
             {
                 try
                 {
-                    string json = await Client.GetStringAsync(source + year + ".json");
+                    string json = await Client.Value.GetStringAsync(source + year + ".json");
                     var entries = Parse(json, year);
                     // The user may have relocated the data folder while the request was pending.
                     path = PathFor(year);

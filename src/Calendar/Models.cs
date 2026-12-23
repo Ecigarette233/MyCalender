@@ -121,8 +121,9 @@ internal sealed record NoteLineStyle(int Line,int? Size,string? Ink);
 internal sealed record StickyNote
 {
     public const double MinWidth=160, MinHeight=96;
-    public double Width { get; init; } = 218;
-    public double Height { get; init; } = 322;
+    public const double DefaultWidth=218, DefaultHeight=322;
+    public double Width { get; init; } = DefaultWidth;
+    public double Height { get; init; } = DefaultHeight;
     public Guid Id { get; init; } = Guid.NewGuid();
     public string Text { get; init; } = "";
     public int[] CheckedLines { get; init; } = [];

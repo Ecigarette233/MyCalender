@@ -14,15 +14,6 @@ public partial class MainWindow
 {
     private readonly Dictionary<Guid,Window> goalViews=[];
 
-    private void GoalsClick(object sender,RoutedEventArgs e)
-    {
-        var menu=new ContextMenu { PlacementTarget=(FrameworkElement)sender,Placement=PlacementMode.Bottom };
-        MenuItem(menu,"新建倒数日",()=>EditGoal(null),!privateMode);
-        MenuItem(menu,"管理倒数日",ManageGoals,!privateMode);
-        MenuItem(menu,"倒数日设置",()=>Preferences(SettingsPage.Goals));
-        menu.IsOpen=true;
-    }
-
     // Linked cards derive their text and date from the task, so moving or renaming
     // a task never leaves a second, outdated copy in the archive.
     private IEnumerable<Goal> Goals()
@@ -93,14 +84,8 @@ public partial class MainWindow
             var goal=visible[i];
             if(!goalViews.TryGetValue(goal.Id,out var sheet))
             {
-                sheet=Sheet(this,"目标倒数日",goal.Style.Width,goal.Style.Height);
-                sheet.MinWidth=CardStyle.MinWidth;
-                sheet.MinHeight=CardStyle.MinHeight;
-                sheet.SourceInitialized+=(_,_)=>WidgetEdges(sheet,()=>goalViews.Values,
-                    ()=>prefs.GoalSnap,()=>RememberCard(sheet));
-                sheet.WindowStartupLocation=WindowStartupLocation.Manual;
-                sheet.ShowActivated=false;
-                sheet.BorderThickness=new Thickness(0);
+                sheet=Widget("目标倒数日",CardStyle.MinWidth,CardStyle.MinHeight,
+                    ()=>goalViews.Values,()=>prefs.GoalSnap,RememberCard);
                 goalViews.Add(goal.Id,sheet);
                 sheet.Closing+=(_,e)=>{
                     if(closing || !goalViews.ContainsKey(goal.Id)) return;
@@ -112,14 +97,11 @@ public partial class MainWindow
                 };
             }
             var style=goal.Style;
-            sheet.Tag=goal;
-            sheet.Topmost=style.Pinned;
-            sheet.ResizeMode=style.Locked ? ResizeMode.NoResize : ResizeMode.CanResize;
-            sheet.Height=Math.Min(style.Height,SystemParameters.WorkArea.Height);
-            sheet.Width=Math.Min(style.Width,SystemParameters.WorkArea.Width);
             var point=CardPosition(style,i);
-            PositionWidget(sheet,style.Left ?? point.X,style.Top ?? point.Y);
-            DrawGoal(sheet,goal);
+            LayoutWidget(sheet,style.Pinned,style.Locked,style.Width,style.Height,style.Left ?? point.X,style.Top ?? point.Y);
+            if(sheet.Tag as Goal!=goal || sheet.Content is not Grid { Tag:DateTime rendered } || rendered!=today)
+                DrawGoal(sheet,goal);
+            sheet.Tag=goal;
             if(!sheet.IsVisible) sheet.Show();
         }
     }
@@ -139,7 +121,7 @@ public partial class MainWindow
         var ink=light ? Paint("#162D38") : Brushes.White;
         var accent=light ? Paint("#096B63") : Paint("#A1F2DC");
         if(sheet is Window) sheet.Background=background;
-        var grid=new Grid { Background=sheet is Window ? Brushes.Transparent : background };
+        var grid=new Grid { Tag=today,Background=sheet is Window ? Brushes.Transparent : background };
         sheet.Content=grid;
         var column=new ColumnDefinition();
         grid.ColumnDefinitions.Add(column);
@@ -189,19 +171,7 @@ public partial class MainWindow
         ArrangeCard(sheet.Width,sheet.Height);
         grid.SizeChanged+=(_,e)=>ArrangeCard(e.NewSize.Width,e.NewSize.Height);
         if(sheet is not Window desktop) return;
-        void Menu()
-        {
-            var menu=new ContextMenu();
-            MenuItem(menu,"编辑倒数日",()=>EditGoal(goal)).Icon=Icon("\uE70F");
-            void Change(CardStyle next) => SaveGoal(goal with { Style=next });
-            menu.Items.Add(new Separator());
-            MenuItem(menu,style.Pinned ? "取消置顶" : "置顶",()=>Change(style with { Pinned=!style.Pinned })).Icon=Icon("\uE718");
-            MenuItem(menu,style.Locked ? "解锁位置和大小" : "锁定位置和大小",()=>Change(style with { Locked=!style.Locked })).Icon=Icon("\uE72E");
-            MenuItem(menu,"恢复默认尺寸",()=>Change(style with { Width=CardStyle.DefaultWidth,Height=CardStyle.DefaultHeight }),!style.Locked).Icon=Icon("\uE740");
-            menu.Items.Add(new Separator());
-            MenuItem(menu,"隐藏倒数日",()=>Change(style with { Hidden=true })).Icon=Icon("\uED1A");
-            menu.IsOpen=true;
-        }
+        void Menu() => GoalMenu(desktop,goal).IsOpen=true;
         var gear=Button("\uE713",Menu);
         System.Windows.Automation.AutomationProperties.SetName(gear,"倒数日设置");
         gear.FontFamily=new FontFamily("Segoe MDL2 Assets");
@@ -226,13 +196,33 @@ public partial class MainWindow
         };
     }
 
+    private bool Linked(Goal goal) => agenda.Tasks.Any(t=>t.Id==goal.Id);
+
+    private bool RemoveGoal(Window owner,Goal goal) =>
+        ConfirmRemoval(owner,Linked(goal) ? "取消倒数日？关联的日历任务会保留。" : "删除这个倒数日？") &&
+        SaveGoal(goal,true);
+
+    private ContextMenu GoalMenu(Window owner,Goal goal)
+    {
+        var menu=new ContextMenu();
+        MenuItem(menu,"编辑倒数日",()=>EditGoal(goal)).Icon=Icon("\uE70F");
+        var style=goal.Style;
+        void Change(CardStyle next) => SaveGoal(goal with { Style=next });
+        WidgetCommands(menu,"倒数日",style.Pinned,style.Locked,
+            ()=>Change(style with { Pinned=!style.Pinned }),
+            ()=>Change(style with { Locked=!style.Locked }),
+            ()=>Change(style with { Width=CardStyle.DefaultWidth,Height=CardStyle.DefaultHeight }),
+            ()=>Change(style with { Hidden=true }),()=>RemoveGoal(owner,goal),Linked(goal));
+        return menu;
+    }
+
     private CardStyle DefaultCard() => new() { Background=prefs.GoalColor,Shade=prefs.GoalShade,
         Size=prefs.GoalSize,Locked=prefs.GoalLocked };
 
     private void EditGoal(Goal? original)
     {
         var goal=original ?? new Goal(Guid.NewGuid(),focus,"",DefaultCard());
-        bool linked=agenda.Tasks.Any(t=>t.Id==goal.Id);
+        bool linked=Linked(goal);
         var window=Sheet(this,original==null ? "新建倒数日" : "编辑倒数日",368,488);
         var frame=Frame(window,window.Title);
         var fields=new StackPanel();
@@ -292,7 +282,7 @@ public partial class MainWindow
         var locked=new CheckBox { Content="锁定位置和大小",IsChecked=style.Locked,Margin=new Thickness(20,0,0,0) };
         var pin=new CheckBox { Content="置顶",IsChecked=style.Pinned };
         fields.Children.Add(new StackPanel { Orientation=Orientation.Horizontal,Children={pin,locked} });
-        var info=Label(linked ? "名称与日期跟随日历任务，移除倒数日会保留任务。" : "独立倒数日不会在日历中额外创建任务。",12,Muted);
+        var info=Label(linked ? "名称与日期跟随日历任务，取消倒数日会保留任务。" : "独立倒数日不会在日历中额外创建任务。",12,Muted);
         info.TextWrapping=TextWrapping.Wrap;
         info.Margin=new Thickness(0,12,0,0);
         fields.Children.Add(info);
@@ -312,9 +302,8 @@ public partial class MainWindow
         footer.Children.Add(save);
         if(original!=null)
         {
-            var remove=Button("移除倒数日",()=>{
-                if (MessageBox.Show(window,"移除这个倒数日？日历任务不会被删除。","MyCalender",MessageBoxButton.YesNo,
-                    MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes && SaveGoal(goal,true)) window.Close();
+            var remove=Button(linked ? "取消倒数日" : "删除倒数日",()=>{
+                if(RemoveGoal(window,goal)) window.Close();
             });
             remove.Width=save.Width;
             remove.Height=save.Height;
@@ -339,39 +328,23 @@ public partial class MainWindow
 
     private void ManageGoals()
     {
-        if(privateMode) return;
-        var window=Sheet(this,"管理倒数日",412,366);
-        var frame=Frame(window,window.Title);
-        var add=Button("＋  新建倒数日",()=>{window.Close();EditGoal(null);});
-        add.Foreground=Accent;
-        DockPanel.SetDock(add,Dock.Bottom);
-        frame.Children.Add(add);
-        var list=new StackPanel();
-        frame.Children.Add(new ScrollViewer { Content=list,VerticalScrollBarVisibility=ScrollBarVisibility.Auto });
-        void Refresh()
+        ManageItems("倒数日",()=>EditGoal(null),Items);
+        IEnumerable<ManagementRow> Items(Window window)
         {
-            list.Children.Clear();
             foreach(var goal in Goals().OrderBy(g=>g.Date))
             {
-                var line=new DockPanel { Background=UI.Panel,Margin=new Thickness(0,0,0,2) };
-                var toggle=Button(goal.Style.Hidden || !prefs.ShowGoals ? "显示" : "隐藏",()=>{
-                    if((prefs.ShowGoals || goal.Style.Hidden) &&
-                       !SaveGoal(goal with { Style=goal.Style with { Hidden=!goal.Style.Hidden } })) return;
-                    RevealGoals();
-                    Refresh();
-                });
-                DockPanel.SetDock(toggle,Dock.Right);
-                line.Children.Add(toggle);
-                var edit=Button("",()=>{window.Close();EditGoal(goal);},"编辑或移除倒数日");
-                edit.HorizontalContentAlignment=HorizontalAlignment.Stretch;
-                edit.Content=Label($"{goal.Date:yyyy-MM-dd}    {goal.Title}");
-                line.Children.Add(edit);
-                list.Children.Add(line);
+                bool hidden=goal.Style.Hidden || !prefs.ShowGoals;
+                bool Toggle()
+                {
+                    bool hide=!hidden;
+                    if(goal.Style.Hidden!=hide &&
+                        !SaveGoal(goal with { Style=goal.Style with { Hidden=hide } })) return false;
+                    if(hidden) RevealGoals();
+                    return true;
+                }
+                yield return new ManagementRow(Label($"{goal.Date:yyyy-MM-dd}    {goal.Title}"),
+                    ()=>{window.Close();EditGoal(goal);},()=>RemoveGoal(window,goal),hidden,Toggle,Linked(goal));
             }
-            if(list.Children.Count==0) list.Children.Add(Label("暂无倒数日。也可以右键日历任务，选择「设为倒数日」。",12,Muted));
         }
-        Refresh();
-        window.PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Escape)window.Close();};
-        window.ShowDialog();
     }
 }

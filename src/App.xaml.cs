@@ -13,7 +13,12 @@ public partial class App : Application
     internal static MainWindow CreateMainWindow()
     {
         var settings = Task.Run(() => Storage.Load(Storage.Options, new Settings()));
-        var items = settings.ContinueWith(_ => Storage.Load(Storage.Items, new Agenda { Tasks = [] }),
+        var items = settings.ContinueWith(options => {
+            var calendar=new HolidayCalendar();
+            var agenda=Storage.Load(Storage.Items,new Agenda { Tasks=[] });
+            if(options.Result.Holidays) calendar.Get(Dates.Today);
+            return (agenda,calendar);
+        },
             TaskContinuationOptions.OnlyOnRanToCompletion);
         return new MainWindow(settings,items);
     }

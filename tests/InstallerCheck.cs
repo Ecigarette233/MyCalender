@@ -120,7 +120,7 @@ internal static class InstallerCheck
                 throw new Exception("Previous version migration failed");
             Console.WriteLine("Upgrade from "+previous.Assembly.GetName().Version+" OK");
         }
-        using(var stream=setup.Assembly.GetManifestResourceStream("logo")!)
+        using(var stream=File.OpenRead(Path.Combine(AppContext.BaseDirectory,"MyCalender.ico")))
         {
             var ico=new BinaryReader(stream).ReadBytes((int)stream.Length);
             var encoding=System.Text.Encoding.GetEncoding(28591);

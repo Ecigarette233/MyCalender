@@ -193,11 +193,7 @@ public partial class MainWindow
                 int index = edits.FindIndex(t=>t.Id == item.Id);
                 if (item.Title.Length == 0)
                 {
-                    if (index >= 0)
-                    {
-                        if (edits[index].Repeat == Repeat.None) edits.RemoveAt(index);
-                        else edits[index] = Skip(edits[index],day);
-                    }
+                    if(index>=0) RemoveTask(edits,index,day);
                     continue;
                 }
                 if (item.Finished(day) != row.Done.IsChecked) item = item.Toggle(day);
@@ -205,11 +201,7 @@ public partial class MainWindow
                 else edits.Add(item);
             }
             if (!edits.SequenceEqual(agenda.Tasks) && !Commit(agenda with { Tasks=edits })) return;
-            if (focus!=day)
-            {
-                if (prefs.View==1 && day.Year==focus.Year && day.Month==focus.Month) focus=day;
-                else Navigate(day);
-            }
+            ShowSavedDate(day);
             window.Close();
         }
 

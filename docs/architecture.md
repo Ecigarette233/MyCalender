@@ -9,6 +9,7 @@ MyCalender is a Windows desktop process with a WPF UI and a local JSON store. Th
 | `src/Calendar/TaskIndex.cs` | Group single tasks by day, evaluate recurrence on demand and compare visible days |
 | `src/Calendar/Actions.cs` and `CalendarView.cs` | Save changes, undo and redo, render cells, drag and drop |
 | `src/Views` | Main window, editor, schedule form, preferences, notes, menus and search |
+| `src/Views/Widgets.cs` | Shared desktop window layout, card commands and management lists for cards and templates |
 | `src/Views/Notes.cs` and `NoteList.cs` | Note windows and delayed saves, checklist rows and a single reusable editor per note |
 | `src/Views/BatchEditor.cs` and `Templates.cs` | Configure reusable columns and defaults, validate rows and save a batch in one undoable commit |
 | `src/Views/Countdowns.cs` | Display standalone goals and derive linked cards from unfinished tasks |
@@ -24,7 +25,11 @@ The WPF window is a partial class split by interaction. The calendar rules, inde
 1. Create a replacement agenda using new collections for changed data. Never mutate a list shared with a previous snapshot.
 2. Save a temporary file in the same folder, flush it and replace the target. After a successful write, commit the new snapshot and update session history.
 3. Rebuild the task index only for task changes. Compare the tasks of visible dates and refill affected cells. Keep the rest of the grid intact. A change to a recurring task refreshes the affected series dates.
-4. Schedule the next reminder or midnight. Notes use a short save delay. Layout and appearance changes can rebuild the entire view.
+4. Schedule the next reminder or midnight. Notes use a short save delay. Calendar opacity changes update the shared brush. Widget preferences leave the calendar grid intact.
+
+The startup worker loads the agenda and local holiday schedule during WPF initialization. It hands both to the UI dispatcher before the first calendar layout. The tray initializes after rendering unless a reminder is immediately due. Empty days avoid building task containers. Countdown cards retain their controls until their content or the day changes.
+
+The day editor and the task menu use the same occurrence removal rule. Only an explicit series deletion removes every occurrence. Removing a task-linked countdown clears its card and preserves its task. Hiding a widget keeps the entire record. All three actions use the same agenda history.
 
 ## File contract
 

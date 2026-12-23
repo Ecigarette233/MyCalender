@@ -44,7 +44,15 @@ public partial class MainWindow
         subnav.Children.Add(layout);
         void Apply()
         {
-            ApplySettings();
+            switch(page)
+            {
+                case SettingsPage.Calendar: ApplyCalendar(); break;
+                case SettingsPage.Cells: Render(); break;
+                case SettingsPage.Notes:
+                case SettingsPage.Pictures: UpdateNotes(); break;
+                case SettingsPage.Goals: UpdateGoals(); break;
+                case SettingsPage.General: Schedule(); break;
+            }
             DelaySettings();
         }
 
@@ -171,7 +179,12 @@ public partial class MainWindow
         {
             var slider = new Slider { Minimum=minimum,Maximum=100,Value=value,Width=175, IsSnapToTickEnabled=true,
                 TickFrequency=1,AutoToolTipPlacement=System.Windows.Controls.Primitives.AutoToolTipPlacement.TopLeft };
-            slider.ValueChanged+=(_,_)=>{change((int)slider.Value);Apply();};
+            slider.ValueChanged+=(_,_)=>{
+                change((int)slider.Value);
+                if(page==SettingsPage.Calendar) glass.Opacity=Math.Max(.004,prefs.Shade/100.0);
+                if(page==SettingsPage.Notes) UpdateNoteAppearance();
+                DelaySettings();
+            };
             Line("背景不透明度",slider);
         }
 
@@ -238,12 +251,23 @@ public partial class MainWindow
             Mode("月视图",true);
             Mode("周视图",false);
             body.Children.Add(modes);
-            if(month) Previews(["浮动月份","完整月份"],prefs.View,i=>prefs.View=i);
+            if(month) Previews(["浮动月份","完整月份"],prefs.View,i=>{
+                prefs.View=i;
+                if(i==0) focus=today;
+            });
             else Previews(["固定单行","浮动单行"],prefs.View,i=>prefs.View=i,2);
             if (prefs.View==0)
             {
-                Number("显示行数",1,8,prefs.Rows,v=>prefs.Rows=v);
-                Number("保留已过周数",0,7,prefs.Past,v=>prefs.Past=v);
+                Number("显示行数",1,8,prefs.Rows,v=>{
+                    prefs.Rows=v;
+                    prefs.Past=Math.Min(prefs.Past,v-1);
+                    focus=today;
+                    Open(page);
+                });
+                Number("保留已过周数",0,prefs.Rows-1,prefs.Past,v=>{
+                    prefs.Past=v;
+                    focus=today;
+                });
             }
             if (prefs.View==3) Number("连续天数",1,14,prefs.Columns,v=>prefs.Columns=v);
             if (prefs.View==1) Flag("月初和月末留空",prefs.MonthGap,v=>prefs.MonthGap=v);
@@ -331,49 +355,47 @@ public partial class MainWindow
 
         void NoteOptions()
         {
-            Section("显示与外观");
+            Section("显示");
             Flag("显示便签",prefs.Notes,v=>
             {
                 prefs.Notes=v;
                 if (v && !agenda.Notes.Any(n=>!n.Photo)) NewNote();
             });
+            Section("外观");
             Number("字号",10,30,prefs.NoteSize,v=>prefs.NoteSize=v);
             ColorField("底色",prefs.NoteColor,v=>prefs.NoteColor=v);
             OpacityField(prefs.NoteShade,v=>prefs.NoteShade=v);
             Describe("外观应用于所有便签。每张便签可单独调整大小、置顶或隐藏。");
-            Section("位置与大小");
-            Flag("拖动时自动吸附",prefs.NoteSnap,v=>prefs.NoteSnap=v);
-            Flag("锁定新便签的位置和大小",prefs.NoteLocked,v=>prefs.NoteLocked=v);
-            Manager("便签",ManageNotes);
+            WidgetOptions("便签",prefs.NoteSnap,v=>prefs.NoteSnap=v,prefs.NoteLocked,v=>prefs.NoteLocked=v,ManageNotes);
         }
 
         void PictureOptions()
         {
-            Section("桌面图片");
+            Section("显示");
             Flag("显示图片",prefs.ShowPictures,v=>prefs.ShowPictures=v);
+            Section("外观");
             Flag("新图片显示标题栏",prefs.PictureTitle,v=>prefs.PictureTitle=v);
-            Section("位置与大小");
-            Flag("拖动时自动吸附",prefs.PictureSnap,v=>prefs.PictureSnap=v);
-            Flag("锁定新图片的位置和大小",prefs.PictureLocked,v=>prefs.PictureLocked=v);
-            Manager("图片",()=>ManageCards(true));
+            WidgetOptions("图片",prefs.PictureSnap,v=>prefs.PictureSnap=v,prefs.PictureLocked,v=>prefs.PictureLocked=v,()=>ManageCards(true));
         }
 
         void GoalOptions()
         {
-            Section("显示与外观");
+            Section("显示");
             Flag("显示倒数日",prefs.ShowGoals,v=>prefs.ShowGoals=v);
+            Section("新卡片外观");
             Number("数字字号",20,56,prefs.GoalSize,v=>prefs.GoalSize=v);
             ColorField("底色",prefs.GoalColor,v=>prefs.GoalColor=v);
             OpacityField(prefs.GoalShade,v=>prefs.GoalShade=v,5);
             Describe("外观仅用于新倒数日。双击已有卡片可单独调整外观。");
-            Section("位置与大小");
-            Flag("拖动时自动吸附",prefs.GoalSnap,v=>prefs.GoalSnap=v);
-            Flag("锁定新倒数日的位置和大小",prefs.GoalLocked,v=>prefs.GoalLocked=v);
-            Manager("倒数日",ManageGoals);
+            WidgetOptions("倒数日",prefs.GoalSnap,v=>prefs.GoalSnap=v,prefs.GoalLocked,v=>prefs.GoalLocked=v,ManageGoals);
         }
 
-        void Manager(string name,Action manage)
+        void WidgetOptions(string name,bool snap,Action<bool> setSnap,bool locked,Action<bool> setLocked,Action manage)
         {
+            Section("位置与大小");
+            Flag("拖动时自动吸附",snap,setSnap);
+            Flag("锁定新"+name+"的位置和大小",locked,setLocked);
+            Section("管理");
             var button=Button("管理"+name,()=>{window.Close();manage();});
             button.IsEnabled=!privateMode;
             Line("桌面"+name,button);
@@ -463,7 +485,8 @@ public partial class MainWindow
         {
             if (MessageBox.Show(window,"重置外观和行为设置？","MyCalender",MessageBoxButton.YesNo)!=MessageBoxResult.Yes) return;
             prefs=new Settings { Left=Left,Top=Top,Width=ActualWidth,Height=ActualHeight };
-            Apply();
+            ApplySettings();
+            DelaySettings();
             Open(page);
         });
         reset.Foreground=Accent;
@@ -476,7 +499,7 @@ public partial class MainWindow
         // Keep a single modeless settings window. Other desktop actions can change these flags.
         showSettings=target=>{Open(target);window.Activate();};
         window.Closed+=(_,_)=>showSettings=null;
-        (int,bool,bool,bool) State() => (prefs.View,prefs.Notes,prefs.ShowGoals,privateMode);
+        (int,bool,bool,bool,bool) State() => (prefs.View,prefs.Notes,prefs.ShowGoals,prefs.ShowPictures,privateMode);
         var previous=State();
         window.Deactivated+=(_,_)=>previous=State();
         window.Activated+=(_,_)=>{if(previous!=State()) Open(page);};

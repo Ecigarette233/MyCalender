@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <Version>1.2.6</Version>
+    <Version>1.3.0</Version>
     <Product>MyCalender</Product>
     <Description>Lightweight desktop calendar and task list for Windows.</Description>
     <ApplicationIcon>Assets\MyCalender.ico</ApplicationIcon>

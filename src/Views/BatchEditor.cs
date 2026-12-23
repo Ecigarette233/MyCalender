@@ -219,7 +219,7 @@ public partial class MainWindow
             if (items.Count==0) { status.Text="请至少填写一项任务。";return; }
             if (!Commit(agenda with { Tasks=[..agenda.Tasks,..items] })) return;
             window.Close();
-            Navigate(items[0].Date);
+            ShowSavedDate(items[0].Date);
         }
         for (int i=0;i<3;i++) AddRow();
         window.Loaded+=(_,_)=>rows[0].Title.Focus();

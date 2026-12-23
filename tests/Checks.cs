@@ -26,7 +26,10 @@ internal static class Checks
         {
             var root=Path.Combine(AppContext.BaseDirectory,"checks",Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
-            if (args.Length==0) Run(root);
+            var location=Path.Combine(AppContext.BaseDirectory,"data.path");
+            File.WriteAllText(location,root);
+            if(Storage.Folder!=root) throw new InvalidOperationException("Test directory was not isolated");
+            if (args.Length==0 || args[0]=="--benchmark") Run(root,args.Length>0);
             else if (args[0]=="--check-updates")
             {
                 var latest=Updates.Latest().GetAwaiter().GetResult() ?? throw new IOException("GitHub release unavailable");
@@ -35,6 +38,9 @@ internal static class Checks
                     Console.WriteLine("Verified release bytes: "+Updates.Download(latest).GetAwaiter().GetResult().Length);
             }
             else InstallerCheck.Run(root,args[0],args.ElementAtOrDefault(1));
+            // Only the isolated, randomly named test workspace belongs to this run.
+            File.Delete(location);
+            Directory.Delete(root,true);
             return 0;
         }
         catch (Exception error)
@@ -47,14 +53,23 @@ internal static class Checks
         }
     }
 
-    static void Run(string root)
+    static void Run(string root,bool benchmark)
     {
         var app=new TestApp();
         app.InitializeComponent();
-        File.WriteAllText(Path.Combine(AppContext.BaseDirectory,"data.path"),root);
-        if (Storage.Folder!=root) throw new InvalidOperationException("Test directory was not isolated");
         Storage.Save(Storage.Options,new Settings {Online=false,CheckUpdates=false});
         var window=App.CreateMainWindow();
+        if(benchmark)
+        {
+            window.ContentRendered+=(_,_)=>{
+                var elapsed=DateTime.Now-System.Diagnostics.Process.GetCurrentProcess().StartTime;
+                Console.WriteLine("First render (ms): "+(int)elapsed.TotalMilliseconds);
+                window.MeasureNavigation();
+                app.Shutdown();
+            };
+            app.Run(window);
+            return;
+        }
         window.Show();
         window.Verify();
         window.Close();
@@ -63,6 +78,15 @@ internal static class Checks
 
 public partial class MainWindow
 {
+    internal void MeasureNavigation()
+    {
+        Step(1);
+        UpdateLayout();
+        var timer=System.Diagnostics.Stopwatch.StartNew();
+        for(int i=0;i<40;i++) { Step(i%2==0 ? -1 : 1); UpdateLayout(); }
+        Console.WriteLine("Page layout (ms): "+timer.Elapsed.TotalMilliseconds/40);
+    }
+
     private static void Check(bool ok,string test)
     {
         if (!ok) throw new Exception(test);
@@ -82,6 +106,17 @@ public partial class MainWindow
         var button=Controls<Button>(dialog).First(b=>b.Content?.ToString()==label ||
             System.Windows.Automation.AutomationProperties.GetName(b)==label);
         button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
+
+    private static void CheckWidgetMenu(ContextMenu menu,string name,bool linked=false)
+    {
+        var actions=menu.Items.OfType<MenuItem>().ToArray();
+        var captions=actions.Select(m=>m.Header as string).ToArray();
+        Check(captions[^5] is "置顶" or "取消置顶" &&
+              captions[^4] is "解锁位置和大小" or "锁定位置和大小" &&
+              captions[^3]=="恢复默认尺寸" && actions[^3].IsEnabled==(captions[^4]=="锁定位置和大小") &&
+              captions[^2]=="隐藏"+name && captions[^1]==(linked ? "取消倒数日" : "删除"+name) &&
+              actions.All(m=>m.Icon!=null),"consistent menu "+name+(linked ? " linked" : ""));
     }
 
     private static void DoubleClick(UIElement target)
@@ -205,7 +240,8 @@ public partial class MainWindow
         Check(!prefs.Online && !prefs.CheckUpdates && agenda.Tasks.Count==0,"startup settings and empty agenda");
         Check(!ShowActivated,"calendar opens without taking focus");
         CheckDesktopLayer();
-        Check(tray.Text=="MyCalender","tray tooltip");
+        Dispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);
+        Check(tray?.Text=="MyCalender","tray tooltip");
         const string stable="""{"tag_name":"v1.10","draft":false,"prerelease":false}""";
         Check(Updates.Tag(new Version(1,1,0))=="v1.1" && Updates.Tag(new Version(1,1,1))=="v1.1.1" &&
               Updates.StableVersion(stable)>new Version(1,9,9) &&
@@ -322,6 +358,12 @@ public partial class MainWindow
         Check(agenda.Tasks.Count==2 && agenda.Tasks[0].Bold && agenda.Tasks[0].Done,"editor");
         Check(cells.Count(p=>p.Value.Child!=initial[p.Key])==1,"single day refresh");
         Check(Storage.Parse<Agenda>(Storage.Items).Tasks[0].Bold,"persistence");
+        var single=TaskCommands(agenda.Tasks[0],day,cells[day]).Items.OfType<MenuItem>().Last();
+        Check(!single.HasItems && (string)single.Header=="删除任务","direct delete for single task");
+        single.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Check(agenda.Tasks.Count==1,"delete one task");
+        Undo();
+        Check(agenda.Tasks.Count==2 && agenda.Tasks[0].Bold,"undo single deletion with formatting");
         CheckCellEditing(day);
         var clearDay=Dispatcher.InvokeAsync(()=>{
             var dialog=OwnedWindows.Cast<Window>().Single(w=>w.IsVisible);
@@ -487,8 +529,52 @@ public partial class MainWindow
                 Check(dates.Length==2 && dates.All(d=>!d.IsVisible),"collapse both term dates");
                 ToggleWeek();
                 Check(dates.All(d=>d.IsVisible),"restore both term dates");
+                var realToday=today;
+                var previousFocus=focus;
+                today=new DateTime(2026,12,23);
+                Navigate(new DateTime(2026,12,18));
                 Click(settings,"浮动月份");
+                Check(focus==today && Grid.GetRow(cells[today])==prefs.Past+1,"switch to floating month starts on today");
+                ComboBox Option(string name)
+                {
+                    settings.UpdateLayout();
+                    return Controls<ComboBox>(settings).Single(c=>System.Windows.Automation.AutomationProperties.GetName(c)==name);
+                }
+                Option("保留已过周数").SelectedIndex=2;
+                Check(prefs.View==0 && focus==today && Grid.GetRow(cells[today])==3 &&
+                    cells.Keys.Min()==new DateTime(2026,12,7) && cells.Keys.Max()==new DateTime(2027,1,10),
+                    "five rows with two past weeks place today in row three");
+                Snapshot(this,"floating-today");
+                prefs.Sunday=true;
+                Render();
+                Check(cells.Keys.Min()==new DateTime(2026,12,6) && Grid.GetRow(cells[today])==3,
+                    "two past weeks with Sunday start");
+                prefs.WeekdaysOnly=true;
+                Render();
+                Check(cells.Keys.Max()==new DateTime(2027,1,8) && Heading.Content.ToString()=="2026.12.07 – 2027.01.08",
+                    "weekday-only range ends on Friday");
+                prefs.Sunday=prefs.WeekdaysOnly=false;
+                Step(1);
+                Step(1);
+                Check(cells.Keys.Min()==new DateTime(2026,12,21) && cells.Keys.Max()==new DateTime(2027,1,24)
+                    && Heading.Content.ToString()=="2026.12.21 – 2027.01.24","floating month header spans visible weeks");
+                Snapshot(this,"floating-month");
+                var saveVisible=Dispatcher.InvokeAsync(()=>{
+                    var editor=OwnedWindows.Cast<Window>().Single(w=>w.IsVisible && w!=settings);
+                    try { Click(editor,"保存"); }
+                    finally { if(editor.IsVisible) editor.Close(); }
+                },DispatcherPriority.ApplicationIdle);
+                Edit(today,cells[today]);
+                saveVisible.Task.GetAwaiter().GetResult();
+                Check(cells.Keys.Min()==new DateTime(2026,12,21),"editing a visible day preserves the visible weeks");
+                Option("显示行数").SelectedIndex=0;
+                Check(Option("保留已过周数").Items.Count==1 && prefs.Past==0 && cells.Count==7 && focus==today,
+                    "one row leaves zero past weeks");
+                Option("显示行数").SelectedIndex=4;
+                Option("保留已过周数").SelectedIndex=1;
                 Check(prefs.View==0 && cells.Count==prefs.Rows*7,"floating month preview");
+                today=realToday;
+                Navigate(previousFocus);
                 Click(settings,"周视图");
                 Click(settings,"浮动单行");
                 Check(prefs.View==3 && cells.Count==prefs.Columns,"floating row preview");
@@ -506,6 +592,13 @@ public partial class MainWindow
                 Click(settings,"外观与布局");
                 Check(Has("字体") && Has("今日边框") && Has("调整位置和大小") && !Has("锁定日历位置和大小"),"calendar appearance settings");
                 Snapshot(settings,"appearance");
+                var originalCell=cells.First().Value;
+                var opacity=Controls<Slider>(settings).Single();
+                double old=opacity.Value;
+                opacity.Value=56;
+                Check(cells.First().Value==originalCell && Math.Abs(Bar.Background.Opacity-.56)<.001,
+                    "live opacity retains calendar controls");
+                opacity.Value=old;
                 Click(settings,"便签");
                 Check(Has("显示便签") && Has("管理便签") && Has("拖动时自动吸附"),"note settings");
                 Click(settings,"倒数日");
@@ -635,6 +728,13 @@ public partial class MainWindow
         Check(Storage.Parse<Agenda>(Storage.Items).Notes[0] is { Marker:NoteMarker.None,ShowChecks:false },
             "persist per-note list and checkbox options");
         NoteCommand("锁定位置和大小");
+        CheckWidgetMenu(NoteMenu(first),"便签");
+        NoteCommand("解锁位置和大小");
+        NoteCommand("恢复默认尺寸");
+        Check(sticky.Sheet.Width==StickyNote.DefaultWidth && sticky.Sheet.Height==StickyNote.DefaultHeight,
+            "restore note dimensions");
+        Undo();
+        Undo();
         Check(agenda.Notes[0].Locked && agenda.Notes[0].Left!=null,"lock note position");
         ChangeNote(first,n=>n with { Hidden=true });
         ChangeNote(first,n=>n with { Hidden=false });
@@ -773,6 +873,20 @@ public partial class MainWindow
             throw new Exception("Picture did not load");
         }
         AwaitPicture(view.Body);
+        CheckWidgetMenu(NoteMenu(photo.Id),"图片");
+        var alternate=new RenderTargetBitmap(48,72,96,96,PixelFormats.Pbgra32);
+        alternate.Render(visual);
+        ReplacePicture(photo.Id,NoteImages.Encode(alternate));
+        var changed=agenda.Notes.Single(n=>n.Id==photo.Id);
+        Check(changed.Pictures[0].Id!=key && changed.Width==photo.Width && changed.Height==photo.Height &&
+            noteViews[photo.Id]==view,"replace picture in place");
+        Undo();
+        Check(agenda.Notes.Single(n=>n.Id==photo.Id).Pictures[0].Id==key,"undo picture replacement");
+        Redo();
+        Check(agenda.Notes.Single(n=>n.Id==photo.Id)==changed && NoteImages.Load(changed.Pictures[0].Id).PixelWidth==48,
+            "redo uses retained replacement bytes");
+        Undo();
+        AwaitPicture(view.Body);
         Snapshot(view.Sheet,"picture-note");
         Check(!view.Pin.IsVisible && photo.HideTitle,"new pictures open without note chrome");
         ToggleNoteHeader(photo.Id);
@@ -801,13 +915,14 @@ public partial class MainWindow
         var first=agenda.Notes.First();
         var mixed=noteViews[first.Id];
         mixed.Body.EditRow(0);
+        var originals=Directory.GetFiles(Storage.Folder,"note-image-*.bin").ToHashSet();
         AddPicture(bytes,first.Id);
         AwaitPicture(mixed.Body);
         mixed.Sheet.Height=310;
         Snapshot(mixed.Sheet,"mixed-note");
         Check(mixed.Body.Pictures.Single()==new NotePicture(1,key) && mixed.Body.CheckedLines.SequenceEqual(new[]{2})
             && Controls<TextBlock>(mixed.Body).Count(t=>t.Text=="2. ")==1 &&
-            Directory.GetFiles(Storage.Folder,"note-image-*.bin").Length==1,"inline picture, numbering, checkmarks and deduplication");
+            originals.SetEquals(Directory.GetFiles(Storage.Folder,"note-image-*.bin")),"inline picture, numbering, checkmarks and deduplication");
         mixed.Body.RemovePicture(1);
         Check(SaveNote() && mixed.Body.Text==first.Text && mixed.Body.CheckedLines.SequenceEqual(first.CheckedLines),
             "remove only image");
@@ -901,6 +1016,14 @@ public partial class MainWindow
         var repeat=new Todo(yesterday,"复习",Done:true) { Repeat=Repeat.Daily,Completed=[yesterday],Countdown=true };
         Commit(agenda with { Tasks=[new Todo(yesterday,"未完成"),repeat] });
         Check(Goals().Single().Date==today,"completed first occurrence keeps next countdown");
+        var recurring=TaskCommands(repeat,today,cells.Values.First()).Items.OfType<MenuItem>().Last();
+        Check(recurring.Items.OfType<MenuItem>().Select(m=>m.Header).SequenceEqual(new[]{"仅删除本次","删除整个重复系列"}),
+            "recurrence deletion scope");
+        ((MenuItem)recurring.Items[0]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Check(!OnDay(today).Any(t=>t.Id==repeat.Id) && Goals().Single().Date==today.AddDays(1),
+            "skip one occurrence and advance linked goal");
+        Undo();
+        Check(Goals().Single().Date==today,"undo skip restores linked countdown");
         prefs.Rollover=true;
         Tick();
         Check(agenda.Tasks[0].Date==yesterday,"ordinary ticks keep overdue task dates");
@@ -934,6 +1057,10 @@ public partial class MainWindow
             Click(w,"保存模板");
         });
         var preset=agenda.Templates.Single();
+        Dialog(ManageTemplates,w=>{
+            var actions=Controls<Button>(w).Select(b=>b.Content as string).ToList();
+            Check(actions.Contains("删除") && !actions.Contains("隐藏"),"template manager deletes without hiding");
+        });
         Check(preset.Countdown && preset.Bold && preset.Fields.Length==2 && preset.Lead==30,"save exam template");
         Dialog(()=>BatchEdit(day,preset),w=>{
             var table=new DataObject(DataFormats.UnicodeText,"高等数学\t2027-01-08\t09:30\tA101\t18\r\n英语\t2027-01-10\t14:00\tB302\t27");
@@ -951,6 +1078,7 @@ public partial class MainWindow
         Check(Upcoming().Any(t=>t.When==at.AddHours(9) && t.Title.Contains("09:30")) &&
             ReminderText([new string('a',300)]).Length==255,"scheduled reminder and notification length");
         var linked=Goals().Single(g=>g.Id==task.Id);
+        CheckWidgetMenu(GoalMenu(goalViews[task.Id],linked),"倒数日",true);
         Check(linked.Date==at && SaveGoal(linked,true) && goalViews.Count==1 && agenda.Tasks.Count==4,"detach keeps original task");
         Dialog(()=>EditGoal(null),w=>{
             Controls<TextBox>(w).First().Text="期末考试";
@@ -961,6 +1089,7 @@ public partial class MainWindow
         });
         var goal=agenda.Goals.Single();
         var card=goalViews[goal.Id];
+        CheckWidgetMenu(GoalMenu(card,goal),"倒数日");
         Snapshot(card,"goal");
         var gear=Controls<Button>(card).Single();
         var origin=gear.TranslatePoint(new Point(),card);
@@ -979,6 +1108,8 @@ public partial class MainWindow
             w.UpdateLayout();
             var labels=Controls<TextBlock>(w).Select(t=>t.Text).ToList();
             Check(Goals().All(g=>labels.Any(t=>t.EndsWith(g.Title))),"manager shows task and standalone cards");
+            var actions=Controls<Button>(w).Select(b=>b.Content as string).ToArray();
+            Check(actions.Contains("取消倒数日") && actions.Contains("删除"),"manager distinguishes linked cards");
         });
         var originalFile=File.ReadAllText(Storage.Items);
         Dialog(()=>EditGoal(goal),w=>{
@@ -987,7 +1118,7 @@ public partial class MainWindow
             sliders[0].Value=41;
             Snapshot(w,"goal-preview");
             Check(Controls<Grid>(w).Any(g=>Math.Abs((g.Background?.Opacity??0)-.41)<.001),"embedded card opacity");
-            var remove=Controls<Button>(w).Single(b=>b.Content as string=="移除倒数日");
+            var remove=Controls<Button>(w).Single(b=>b.Content as string=="删除倒数日");
             var save=Controls<Button>(w).Single(b=>b.Content as string=="保存");
             Check(remove.RenderSize==save.RenderSize && save.Width==96,"equal editor actions");
             Check(Math.Abs(card.Background.Opacity-.41)<.001 && File.ReadAllText(Storage.Items)==originalFile,

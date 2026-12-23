@@ -35,14 +35,14 @@
            <Setter Property="StrokeEndLineCap" Value="Round"/>
          </Style>
        </StackPanel.Resources>
-       <Button Click="GoalsClick" ToolTip="目标倒数日" AutomationProperties.Name="目标倒数日">
-         <Path Data="M2,1.5 H14 M2,14.5 H14 M4,1.5 V4 L12,12 V14.5 M12,1.5 V4 L4,12 V14.5 M4,4 H12"/>
-       </Button>
        <Button Click="BatchClick" ToolTip="批量添加任务与模板" AutomationProperties.Name="批量添加任务">
          <Path Data="M1,2 H2.5 M5,2 H15 M1,7 H2.5 M5,7 H10 M1,12 H2.5 M5,12 H7 M12,9 V15 M9,12 H15"/>
        </Button>
        <Button Click="NotesClick" ToolTip="便签" AutomationProperties.Name="便签">
          <Path Data="M1.5,1.5 H14.5 V10 L10,14.5 H1.5 Z M10,14.5 V10 H14.5 M4.5,5 H11"/>
+       </Button>
+       <Button Click="GoalsClick" ToolTip="目标倒数日" AutomationProperties.Name="目标倒数日">
+         <Path Data="M2,1.5 H14 M2,14.5 H14 M4,1.5 V4 L12,12 V14.5 M12,1.5 V4 L4,12 V14.5 M4,4 H12"/>
        </Button>
        <Button Click="PicturesClick" ToolTip="桌面图片" AutomationProperties.Name="桌面图片">
          <Path Data="M1,2 H15 V14 H1 Z M1,12 L5,8 L8,11 L12,7 L15,10 M4,5 H5"/>
