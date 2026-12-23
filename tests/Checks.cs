@@ -109,7 +109,7 @@ public partial class MainWindow
             try
             {
                 var fields=Controls<TextBox>(editor).ToArray();
-                Check(fields.Length==2 && fields[1].Text=="选课","double click blank space loads tasks");
+                Check(fields.Length==2 && fields[1].Text=="选课","double click blank space loads tasks ["+editor.Title+" / "+string.Join("|",fields.Select(f=>f.Text))+"]");
                 fields[1].Text="选课确认";
                 Click(editor,"保存");
             }
@@ -252,7 +252,10 @@ public partial class MainWindow
         Navigate(new DateTime(2026,12,18));
         CheckGrid();
         Check(Heading.TranslatePoint(new Point(Heading.ActualWidth,0),Bar).X <=
-            RightTools.TranslatePoint(new Point(),Bar).X,"compact header");
+            NextPage.TranslatePoint(new Point(),Bar).X &&
+            PrevPage.TranslatePoint(new Point(PrevPage.ActualWidth,0),Bar).X <= Heading.TranslatePoint(new Point(),Bar).X &&
+            NextPage.TranslatePoint(new Point(NextPage.ActualWidth,0),Bar).X <= RightTools.TranslatePoint(new Point(),Bar).X,"compact navigation and modules");
+        Snapshot(this,"hotfix-toolbar");
         Click(this,new DateTime(2027,1,1).ToString("MMMM",language));
         Check(focus==new DateTime(2027,1,1),"year boundary link");
         var day=new DateTime(2027,1,1);
@@ -633,6 +636,7 @@ public partial class MainWindow
         var bytes=PictureData(new DataObject(DataFormats.Bitmap,bitmap))!;
         var png=new DataObject("PNG",new MemoryStream(bytes));
         Check(PictureData(png)!.SequenceEqual(bytes),"PNG clipboard preserves source bytes");
+        Check(PictureData(new DataObject("PNG",bytes))?.SequenceEqual(bytes)==true,"PNG byte-array clipboard");
         Check(PictureData(new DataObject(DataFormats.UnicodeText,"文字"))==null,"leave text paste alone");
         var file=Path.Combine(Storage.Folder,"sample.png");
         File.WriteAllBytes(file,bytes);
@@ -642,6 +646,19 @@ public partial class MainWindow
         string key=photo.Pictures.Single().Id;
         var view=noteViews[photo.Id];
         File.Delete(file);
+        prefs.Notes=false;
+        UpdateNotes();
+        Check(view.Sheet.IsVisible && noteViews.Count==1,"picture survives hiding notes");
+        var managerCheck=Dispatcher.InvokeAsync(()=>{
+            var manager=OwnedWindows.Cast<Window>().Single(w=>w.Title=="管理图片");
+            try { Check(Controls<Image>(manager).Count()==1 && !Controls<TextBlock>(manager).Any(t=>t.Text=="整理资料"),
+                "picture manager excludes text notes"); }
+            finally { manager.Close(); }
+        },DispatcherPriority.ApplicationIdle);
+        ManageCards(true);
+        managerCheck.Task.GetAwaiter().GetResult();
+        prefs.Notes=true;
+        UpdateNotes();
         Check(photo.Photo && NoteImages.Load(key).PixelWidth==720 && NoteImages.Load(key,180).PixelWidth==180,
             "independent picture copy and thumbnail");
         void AwaitPicture(NoteList body)
@@ -657,7 +674,9 @@ public partial class MainWindow
         }
         AwaitPicture(view.Body);
         Snapshot(view.Sheet,"picture-note");
-        Check(view.Pin.TranslatePoint(new Point(),view.Sheet).Y<1,"picture toolbar stays above content");
+        Check(!view.Pin.IsVisible && photo.HideTitle,"new pictures open without note chrome");
+        ToggleNoteHeader(photo.Id);
+        Check(view.Pin.IsVisible,"picture toolbar can be restored");
         ToggleNoteHeader(photo.Id);
         view.Sheet.UpdateLayout();
         Snapshot(view.Sheet,"picture-only");
@@ -701,6 +720,12 @@ public partial class MainWindow
         var incoming=NoteImages.Import(zip,_=>true)!;
         Check(incoming.Notes[0].Pictures.Single().Id==key && File.ReadAllBytes(NoteImages.PathFor(key)).SequenceEqual(bytes)
             && Storage.Parse<Agenda>(Storage.Items).Notes[0].Pictures.Single().Id==key,"single file picture archive round trip");
+        string renamed=Path.ChangeExtension(zip,".json");
+        File.Copy(zip,renamed);
+        Check(NoteImages.Import(renamed,_=>true)!.Notes[0].Pictures.Single().Id==key,"recognize picture archive by content");
+        File.WriteAllBytes(NoteImages.PathFor(key),[3,2,1]);
+        Check(NoteImages.Import(zip,_=>true)!=null && NoteImages.Load(key).PixelWidth==720,
+            "restore damaged local picture from verified archive");
         using(var archive=new System.IO.Compression.ZipArchive(File.Open(zip,FileMode.Open),System.IO.Compression.ZipArchiveMode.Update))
         {
             archive.GetEntry(NoteImages.Name(key))!.Delete();

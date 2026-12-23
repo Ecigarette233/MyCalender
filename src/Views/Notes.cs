@@ -23,8 +23,6 @@ public partial class MainWindow
     {
         var menu=new ContextMenu { PlacementTarget=(FrameworkElement)sender,Placement=PlacementMode.Bottom };
         MenuItem(menu,"新建便签",NewNote,!privateMode);
-        MenuItem(menu,"新建图片便签",()=>ChoosePicture(this),!privateMode);
-        MenuItem(menu,"粘贴为图片便签",()=>PastePicture(this,null,true),!privateMode,"Ctrl+V");
         MenuItem(menu,"管理便签",ManageNotes,!privateMode);
         MenuItem(menu,"便签设置",()=>Preferences(SettingsPage.Notes));
         menu.IsOpen=true;
@@ -43,7 +41,7 @@ public partial class MainWindow
 
     private void RevealNote(Guid id)
     {
-        if(!prefs.Notes) { prefs.Notes=true; DelaySettings(); UpdateNotes(); }
+        if(!prefs.Notes && !agenda.Notes.First(n=>n.Id==id).Photo) { prefs.Notes=true; DelaySettings(); UpdateNotes(); }
         if(noteViews.TryGetValue(id,out var view)) view.Sheet.Activate();
     }
 
@@ -65,40 +63,38 @@ public partial class MainWindow
         var note=agenda.Notes.First(n=>n.Id==id);
         var sheet=noteViews[id].Sheet;
         var menu=new ContextMenu();
-        MenuItem(menu,"插入图片",()=>ChoosePicture(sheet,id));
-        MenuItem(menu,"粘贴图片",()=>PastePicture(sheet,id,true),shortcut:"Ctrl+V");
-        if(noteViews[id].Body.Photo)
+        if(note.Photo)
         {
-            MenuItem(menu,"添加文字",()=>noteViews[id].Body.EditLast());
-            MenuItem(menu,note.HideTitle ? "显示标题栏" : "隐藏标题栏",()=>ToggleNoteHeader(id));
+            MenuItem(menu,"查看原图",()=>PreviewPicture(sheet,note.Pictures[0].Id)).Icon=Icon("\uE8A7");
+            MenuItem(menu,note.HideTitle ? "显示标题栏" : "隐藏标题栏",()=>ToggleNoteHeader(id)).Icon=Icon("\uE737");
+        }
+        else
+        {
+            var styles=new MenuItem { Header="列表样式",Icon=Icon("\uE8FD") };
+            menu.Items.Add(styles);
+            void Option(string title,NoteMarker marker)
+            {
+                var item=MenuItem(styles,title,()=>ChangeNote(id,n=>n with { Marker=marker }));
+                item.IsChecked=note.Marker==marker;
+                item.Icon=new System.Windows.Shapes.Path {
+                    Data=Geometry.Parse("M1 5 L5 9 L12 1"),Stroke=Accent,StrokeThickness=1.3,
+                    Margin=new Thickness(0,0,9,0),Visibility=item.IsChecked ? Visibility.Visible : Visibility.Hidden
+                };
+            }
+            Option("无项目符号",NoteMarker.None);
+            Option("无序列表",NoteMarker.Bullet);
+            Option("有序列表",NoteMarker.Numbered);
+            styles.Items.Add(new Separator());
+            var checks=MenuItem(styles,"显示勾选框",()=>ChangeNote(id,n=>n with { ShowChecks=!n.ShowChecks }));
+            checks.IsCheckable=true;
+            checks.IsChecked=note.ShowChecks;
         }
         menu.Items.Add(new Separator());
-        MenuItem(menu,"新建便签",NewNote);
-        MenuItem(menu,"管理便签",ManageNotes);
-        MenuItem(menu,"便签设置",()=>Preferences(SettingsPage.Notes));
-        menu.Items.Add(new Separator());
-        var styles=new MenuItem { Header="列表样式" };
-        menu.Items.Add(styles);
-        void Option(string title,NoteMarker marker)
-        {
-            var item=MenuItem(styles,title,()=>ChangeNote(id,n=>n with { Marker=marker }));
-            item.IsChecked=note.Marker==marker;
-            item.Icon=new System.Windows.Shapes.Path {
-                Data=Geometry.Parse("M1 5 L5 9 L12 1"),Stroke=Accent,StrokeThickness=1.3,
-                Margin=new Thickness(0,0,9,0),Visibility=item.IsChecked ? Visibility.Visible : Visibility.Hidden
-            };
-        }
-        Option("无项目符号",NoteMarker.None);
-        Option("无序列表",NoteMarker.Bullet);
-        Option("有序列表",NoteMarker.Numbered);
-        var checks=MenuItem(menu,"显示勾选框",()=>ChangeNote(id,n=>n with { ShowChecks=!n.ShowChecks }),
-            shortcut:note.ShowChecks ? "开" : "关");
-        checks.IsCheckable=true;
-        checks.IsChecked=note.ShowChecks;
-        menu.Items.Add(new Separator());
+        MenuItem(menu,note.Pinned ? "取消置顶" : "置顶",()=>ChangeNote(id,n=>n with { Pinned=!n.Pinned })).Icon=Icon("\uE718");
         MenuItem(menu,note.Locked ? "解锁位置和大小" : "锁定位置和大小",
-            ()=>ChangeNote(id,n=>n with { Locked=!n.Locked,Left=sheet.Left,Top=sheet.Top }));
-        MenuItem(menu,"隐藏这张便签",()=>ChangeNote(id,n=>n with { Hidden=true }));
+            ()=>ChangeNote(id,n=>n with { Locked=!n.Locked,Left=sheet.Left,Top=sheet.Top })).Icon=Icon("\uE72E");
+        menu.Items.Add(new Separator());
+        MenuItem(menu,note.Photo ? "隐藏图片" : "隐藏便签",()=>ChangeNote(id,n=>n with { Hidden=true })).Icon=Icon("\uED1A");
         return menu;
     }
 
@@ -113,7 +109,7 @@ public partial class MainWindow
     {
         var id=note.Id;
         Action? layoutChanged=null;
-        var sheet=Sheet(this,"便签",note.Width,note.Height);
+        var sheet=Sheet(this,note.Photo ? "桌面图片" : "便签",note.Width,note.Height);
         sheet.MinWidth=StickyNote.MinWidth;
         sheet.MinHeight=StickyNote.MinHeight;
         sheet.SourceInitialized+=(_,_)=>WidgetEdges(sheet,()=>noteViews.Values.Select(v=>v.Sheet),
@@ -152,7 +148,7 @@ public partial class MainWindow
             button.Padding=new Thickness(0);
             bar.Children.Add(button);
         }
-        var body=new NoteList(Changed) { ShowPicture=key=>PreviewPicture(sheet,key), ToggleHeader=()=>ToggleNoteHeader(id) };
+        var body=new NoteList(Changed) { ShowPicture=key=>PreviewPicture(sheet,key), OpenPhotoMenu=()=>{var m=NoteMenu(id);m.IsOpen=true;} };
         var paper=new DockPanel { Background=Brushes.Transparent,Margin=new Thickness(4,3,4,5) };
         frame.Children.Add(paper);
         var scroll=new ScrollViewer { Content=body,Background=Brushes.Transparent,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
@@ -171,12 +167,31 @@ public partial class MainWindow
             paper.Margin=photo ? new Thickness(0,hide ? 0 : 32,0,0) : new Thickness(4,35,4,5);
             scroll.VerticalScrollBarVisibility=photo ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
             body.FitPhoto(scroll.ActualHeight);
+            sheet.Title=photo ? "桌面图片" : "便签";
         }
         scroll.SizeChanged+=(_,_)=>body.FitPhoto(scroll.ActualHeight);
         PictureInput(sheet,id,body);
-        sheet.MouseLeftButtonDown+=(_,e)=>{
-            if(hideTitle && body.Photo && e.ClickCount==1 && e.LeftButton==MouseButtonState.Pressed &&
-                sheet.ResizeMode!=ResizeMode.NoResize) sheet.DragMove();
+        Point? press=null;
+        body.PreviewMouseLeftButtonDown+=(_,e)=>{
+            if(body.Photo && sheet.ResizeMode!=ResizeMode.NoResize && e.ClickCount==1)
+            {
+                press=e.GetPosition(body);
+                Mouse.Capture(body,CaptureMode.SubTree);
+            }
+        };
+        body.LostMouseCapture+=(_,_)=>press=null;
+        body.PreviewMouseLeftButtonUp+=(_,_)=>{
+            if(press.HasValue) body.ReleaseMouseCapture();
+            press=null;
+        };
+        body.PreviewMouseMove+=(_,e)=>{
+            if(press is not Point start || e.LeftButton!=MouseButtonState.Pressed) return;
+            var delta=e.GetPosition(body)-start;
+            if(Math.Abs(delta.X)<SystemParameters.MinimumHorizontalDragDistance &&
+                Math.Abs(delta.Y)<SystemParameters.MinimumVerticalDragDistance) return;
+            press=null;
+            body.ReleaseMouseCapture();
+            sheet.DragMove();
         };
         scroll.PreviewMouseLeftButtonDown+=(_,e)=>{
             var point=e.GetPosition(body);
@@ -226,7 +241,7 @@ public partial class MainWindow
         updatingNotes=true;
         try
         {
-            var visible=agenda.Notes.Where(n=>prefs.Notes && !privateMode && !n.Hidden).ToArray();
+            var visible=agenda.Notes.Where(n=>(n.Photo || prefs.Notes) && !privateMode && !n.Hidden).ToArray();
             foreach(var id in noteViews.Keys.Except(visible.Select(n=>n.Id)).ToArray())
             {
                 if(notesDirty) { noteViews[id].Sheet.Hide(); continue; }
@@ -261,12 +276,15 @@ public partial class MainWindow
         finally { updatingNotes=false; }
     }
 
-    private void ManageNotes()
+    private void ManageNotes() => ManageCards(false);
+
+    private void ManageCards(bool pictures)
     {
         if(privateMode || !SaveNote()) return;
-        var window=Sheet(this,"管理便签",424,412);
+        string kind=pictures ? "图片" : "便签";
+        var window=Sheet(this,"管理"+kind,424,412);
         var frame=Frame(window,window.Title);
-        var add=Button("＋  新建便签",()=>{window.Close();NewNote();});
+        var add=Button(pictures ? "添加图片" : "＋  新建便签",()=>{window.Close();if(pictures) ChoosePicture(this);else NewNote();});
         add.Foreground=Accent;
         DockPanel.SetDock(add,Dock.Bottom);
         frame.Children.Add(add);
@@ -275,8 +293,10 @@ public partial class MainWindow
         void Refresh()
         {
             list.Children.Clear();
-            if(agenda.Notes.Count==0) list.Children.Add(Label("还没有便签",13,Muted));
-            foreach(var note in agenda.Notes)
+            var cards=agenda.Notes.Where(n=>n.Photo==pictures).ToArray();
+            if(cards.Length==0) list.Children.Add(Label("还没有"+kind,13,Muted));
+            int number=0;
+            foreach(var note in cards)
             {
                 void Show()
                 {
@@ -287,13 +307,13 @@ public partial class MainWindow
                 var row=new DockPanel { Background=UI.Panel,Margin=new Thickness(0,0,0,2) };
                 var remove=Button("删除",()=>
                 {
-                    if(MessageBox.Show(window,"删除这张便签？可在日历中按 Ctrl+Z 撤销。","MyCalender",
+                    if(MessageBox.Show(window,"删除这张"+kind+"？可在日历中按 Ctrl+Z 撤销。","MyCalender",
                         MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes &&
                         ChangeNote(note.Id,_=>null)) Refresh();
                 });
                 DockPanel.SetDock(remove,Dock.Right);
                 row.Children.Add(remove);
-                bool hidden=note.Hidden || !prefs.Notes;
+                bool hidden=note.Hidden || (!pictures && !prefs.Notes);
                 var toggle=Button(hidden ? "显示" : "隐藏",()=>
                 {
                     if(hidden) Show();
@@ -305,7 +325,20 @@ public partial class MainWindow
                 string title=note.Text.Trim().Split(['\r','\n'],2)[0];
                 if(note.Pictures.Length>0)
                     title=title.Length==0 ? $"图片便签 · {note.Pictures.Length} 张" : "▧  "+title;
-                open.Content=Label(title.Length==0 ? "空白便签" : title);
+                var caption=Label(pictures ? $"图片 {++number}" : title.Length==0 ? "空白便签" : title);
+                if(pictures)
+                {
+                    var preview=new Image { Width=48,Height=32,Stretch=Stretch.Uniform,Margin=new Thickness(0,0,10,0) };
+                    var content=new StackPanel { Orientation=Orientation.Horizontal };
+                    content.Children.Add(preview);
+                    content.Children.Add(caption);
+                    open.Content=content;
+                    preview.Loaded+=async (_,_)=>{
+                        try { preview.Source=await System.Threading.Tasks.Task.Run(()=>NoteImages.Load(note.Pictures[0].Id,96)); }
+                        catch(Exception e) when(PictureError(e)) { preview.ToolTip="原图不可用"; }
+                    };
+                }
+                else open.Content=caption;
                 open.HorizontalContentAlignment=HorizontalAlignment.Stretch;
                 row.Children.Add(open);
                 list.Children.Add(row);

@@ -118,7 +118,7 @@ public partial class MainWindow
             mode.FontWeight=active ? FontWeights.SemiBold : FontWeights.Normal;
             mode.BorderThickness=new Thickness(0,0,0,active ? 1 : 0);
         }
-        foreach(Button tool in RightTools.Children)
+        foreach(var tool in RightTools.Children.OfType<Button>().Concat(new[]{PrevPage,NextPage}))
         {
             tool.Width=compact ? 24 : 32;
             tool.Height=30;
@@ -137,7 +137,7 @@ public partial class MainWindow
         agenda.Tints.TryGetValue(date,out var tint) ? Paint(tint,.65) : glass;
 
     private IEnumerable<Button> ControlsInBar() =>
-        LeftTools.Children.OfType<Button>().Concat(RightTools.Children.OfType<Button>()).Prepend(Heading);
+        LeftTools.Children.OfType<Button>().Concat(RightTools.Children.OfType<Button>()).Concat(new[]{PrevPage,Heading,NextPage});
 
     private double hairline;
     private Thickness CellMargin(int column, int row) =>
@@ -261,14 +261,18 @@ public partial class MainWindow
         row.MouseLeftButtonDown += (_,e) =>
         {
             if (e.ClickCount == 2) { e.Handled = true; Edit(day,cell,task.Id); }
-            else origin = e.GetPosition(row);
+            else if(e.LeftButton==MouseButtonState.Pressed && row.CaptureMouse()) origin=e.GetPosition(row);
         };
-        row.MouseLeave += (_,_) => origin = null;
+        row.LostMouseCapture+=(_,_)=>origin=null;
+        row.MouseLeftButtonUp+=(_,_)=>{ if(row.IsMouseCaptured) row.ReleaseMouseCapture(); };
         row.MouseMove += (_,e) =>
         {
-            if (origin == null || e.LeftButton != MouseButtonState.Pressed ||
-                (e.GetPosition(row)-origin.Value).Length < 5) return;
-            origin = null;
+            if(origin is not Point start || e.LeftButton!=MouseButtonState.Pressed) return;
+            var delta=e.GetPosition(row)-start;
+            if(Math.Abs(delta.X)<SystemParameters.MinimumHorizontalDragDistance &&
+                Math.Abs(delta.Y)<SystemParameters.MinimumVerticalDragDistance) return;
+            origin=null;
+            row.ReleaseMouseCapture();
             dragged = task;
             dragDate = day;
             try { DragDrop.DoDragDrop(row,new DataObject("MyCalender.Task",task.Id.ToString()),DragDropEffects.Move); }

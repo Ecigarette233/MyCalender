@@ -21,13 +21,6 @@ public partial class MainWindow
     private ContextMenu MainMenu(FrameworkElement sender,RoutedEventArgs args)
     {
         var menu=new ContextMenu { MinWidth=208 };
-        TextBlock Icon(string glyph)
-        {
-            var icon=Label(glyph,14,Muted);
-            icon.FontFamily=new FontFamily("Segoe MDL2 Assets");
-            icon.Width=26;
-            return icon;
-        }
         void Command(string glyph,string title,Action action,bool enabled=true,string shortcut="")
         {
             MenuItem(menu,title,action,enabled,shortcut).Icon=Icon(glyph);

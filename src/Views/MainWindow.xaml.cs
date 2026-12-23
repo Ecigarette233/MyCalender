@@ -242,7 +242,8 @@ public partial class MainWindow : Window
 
     private void SetTools(bool show)
     {
-        LeftTools.Visibility = RightTools.Visibility = show && !originalBounds.HasValue ? Visibility.Visible : Visibility.Hidden;
+        PrevPage.Visibility = NextPage.Visibility = LeftTools.Visibility = RightTools.Visibility =
+            show && !originalBounds.HasValue ? Visibility.Visible : Visibility.Hidden;
     }
     private void Reveal(object sender, MouseEventArgs e) => SetTools(true);
     private void Conceal(object sender, MouseEventArgs e) => SetTools(!prefs.AutoHide);

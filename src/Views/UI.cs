@@ -36,6 +36,9 @@ internal static class UI
         return button;
     }
 
+    public static TextBlock Icon(string glyph) => new() { Text=glyph,FontSize=14,Foreground=Muted,
+        FontFamily=new FontFamily("Segoe MDL2 Assets"),Width=26,VerticalAlignment=VerticalAlignment.Center };
+
     public static MenuItem MenuItem(ItemsControl menu, string text, Action action, bool enabled = true, string shortcut = "")
     {
         var item = new MenuItem { Header = text, IsEnabled = enabled, InputGestureText = shortcut };

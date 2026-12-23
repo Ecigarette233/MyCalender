@@ -50,7 +50,7 @@ internal sealed class NoteList : StackPanel
         .OfType<NotePicture>().ToArray();
     internal bool Photo => Children.Count==1 && Rows.First().Picture!=null;
     internal Action<string>? ShowPicture;
-    internal Action? ToggleHeader;
+    internal Action? OpenPhotoMenu;
     internal void FitPhoto(double height)
     {
         foreach(var row in Rows)
@@ -174,11 +174,11 @@ internal sealed class NoteList : StackPanel
         };
         row.MouseRightButtonUp+=(_,e)=>{
             e.Handled=true;
+            if(Photo) { OpenPhotoMenu?.Invoke(); return; }
             var menu=new ContextMenu { PlacementTarget=row };
             UI.MenuItem(menu,"查看原图",()=>ShowPicture?.Invoke(id));
             UI.MenuItem(menu,"在上方添加文字",()=>AddText(Children.IndexOf(row)));
             UI.MenuItem(menu,"在下方添加文字",()=>AddText(Children.IndexOf(row)+1));
-            if(Photo) UI.MenuItem(menu,"切换标题栏",()=>ToggleHeader?.Invoke());
             menu.Items.Add(new Separator());
             UI.MenuItem(menu,"移除图片",()=>RemovePicture(Children.IndexOf(row)));
             menu.IsOpen=true;

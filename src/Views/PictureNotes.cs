@@ -13,6 +13,17 @@ namespace MyCalender;
 
 public partial class MainWindow
 {
+    private void PicturesClick(object sender,RoutedEventArgs e)
+    {
+        var menu=new ContextMenu { PlacementTarget=(FrameworkElement)sender,
+            Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        MenuItem(menu,"添加图片",()=>ChoosePicture(this),!privateMode).Icon=Icon("\uEB9F");
+        MenuItem(menu,"粘贴图片",()=>PastePicture(this,null,true),!privateMode,"Ctrl+V").Icon=Icon("\uE77F");
+        menu.Items.Add(new Separator());
+        MenuItem(menu,"管理图片",()=>ManageCards(true),!privateMode).Icon=Icon("\uE8A9");
+        menu.IsOpen=true;
+    }
+
     private void ToggleNoteHeader(Guid id) => ChangeNote(id,n=>n with {
         HideTitle=!n.HideTitle,
         Height=n.Locked ? n.Height : Math.Max(StickyNote.MinHeight,n.Height+(n.HideTitle ? 32 : -32))
@@ -34,6 +45,7 @@ public partial class MainWindow
             if(files.Length!=1) throw new InvalidDataException("请一次选择一张图片。");
             return PictureFile(files[0]);
         }
+        if(data.GetDataPresent("PNG",false) && data.GetData("PNG",false) is byte[] bytes) return bytes;
         if(data.GetDataPresent("PNG",false) && data.GetData("PNG",false) is Stream png)
         {
             if(png.CanSeek) png.Position=0;
@@ -46,7 +58,7 @@ public partial class MainWindow
 
     private void ChoosePicture(Window owner,Guid? id=null)
     {
-        var dialog=new OpenFileDialog { Title=id==null ? "新建图片便签" : "插入图片",
+        var dialog=new OpenFileDialog { Title=id==null ? "添加桌面图片" : "插入图片",
             Filter="图片|*.png;*.jpg;*.jpeg;*.bmp" };
         if(dialog.ShowDialog(owner)!=true) return;
         try { AddPicture(PictureFile(dialog.FileName),id); }
@@ -75,6 +87,9 @@ public partial class MainWindow
     private void AddPicture(byte[] bytes,Guid? id=null,double? dropY=null)
     {
         if(privateMode || closing || !SaveNote()) return;
+        // Pasting onto a blank note or another picture creates a separate desktop picture.
+        if(id.HasValue && noteViews.TryGetValue(id.Value,out var target) &&
+            (target.Body.Photo || (target.Body.Pictures.Length==0 && string.IsNullOrWhiteSpace(target.Body.Text)))) id=null;
         string key=NoteImages.Store(bytes);
         if(id.HasValue)
         {
@@ -85,9 +100,9 @@ public partial class MainWindow
         }
         var thumb=NoteImages.Load(key,480);
         double scale=Math.Min(356.0/thumb.PixelWidth,412.0/thumb.PixelHeight);
-        AddNote(new StickyNote { Pictures=[new NotePicture(0,key)],Locked=prefs.NoteLocked,
+        AddNote(new StickyNote { Pictures=[new NotePicture(0,key)],HideTitle=true,
             Width=Math.Max(StickyNote.MinWidth,Math.Round(thumb.PixelWidth*scale)),
-            Height=Math.Max(StickyNote.MinHeight,Math.Round(thumb.PixelHeight*scale)+32) });
+            Height=Math.Max(StickyNote.MinHeight,Math.Round(thumb.PixelHeight*scale)) });
     }
 
     private void PictureInput(Window window,Guid? id=null,NoteList? body=null)

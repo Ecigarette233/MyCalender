@@ -299,7 +299,7 @@ public partial class MainWindow
             Flag("显示便签",prefs.Notes,v=>
             {
                 prefs.Notes=v;
-                if (v && agenda.Notes.Count==0) NewNote();
+                if (v && !agenda.Notes.Any(n=>!n.Photo)) NewNote();
             });
             Number("字号",10,30,prefs.NoteSize,v=>prefs.NoteSize=v);
             ColorField("底色",prefs.NoteColor,v=>prefs.NoteColor=v);

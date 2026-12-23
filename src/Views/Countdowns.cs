@@ -192,12 +192,14 @@ public partial class MainWindow
         void Menu()
         {
             var menu=new ContextMenu();
-            MenuItem(menu,"编辑倒数日",()=>EditGoal(goal));
+            MenuItem(menu,"编辑倒数日",()=>EditGoal(goal)).Icon=Icon("\uE70F");
             void Change(CardStyle next) => SaveGoal(goal with { Style=next });
-            MenuItem(menu,style.Pinned ? "取消置顶" : "置顶",()=>Change(style with { Pinned=!style.Pinned }));
-            MenuItem(menu,style.Locked ? "解锁位置和大小" : "锁定位置和大小",()=>Change(style with { Locked=!style.Locked }));
-            MenuItem(menu,"恢复默认尺寸",()=>Change(style with { Width=CardStyle.DefaultWidth,Height=CardStyle.DefaultHeight }),!style.Locked);
-            MenuItem(menu,"隐藏倒数日",()=>Change(style with { Hidden=true }));
+            menu.Items.Add(new Separator());
+            MenuItem(menu,style.Pinned ? "取消置顶" : "置顶",()=>Change(style with { Pinned=!style.Pinned })).Icon=Icon("\uE718");
+            MenuItem(menu,style.Locked ? "解锁位置和大小" : "锁定位置和大小",()=>Change(style with { Locked=!style.Locked })).Icon=Icon("\uE72E");
+            MenuItem(menu,"恢复默认尺寸",()=>Change(style with { Width=CardStyle.DefaultWidth,Height=CardStyle.DefaultHeight }),!style.Locked).Icon=Icon("\uE740");
+            menu.Items.Add(new Separator());
+            MenuItem(menu,"隐藏倒数日",()=>Change(style with { Hidden=true })).Icon=Icon("\uED1A");
             menu.IsOpen=true;
         }
         var gear=Button("\uE713",Menu);

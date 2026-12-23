@@ -119,14 +119,22 @@ internal static class NoteImages
         if(expected!=null && expected!=id) throw new InvalidDataException("便签图片校验失败。");
         using(var stream=new MemoryStream(bytes,false)) Decode(stream,128);
         string path=PathFor(id);
+        bool repair=false;
         if(File.Exists(path))
         {
             using var existing=File.OpenRead(path);
-            if(Hash(Read(existing))!=id) throw new InvalidDataException("数据目录中的同名图片已损坏。");
-            return id;
+            if(existing.Length<=MaxBytes && Hash(Read(existing))==id) return id;
+            if(expected==null || (File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)
+                throw new InvalidDataException("数据目录中的同名图片已损坏。");
+            repair=true;
         }
         string temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
-        try { File.WriteAllBytes(temp,bytes); File.Move(temp,path); }
+        try
+        {
+            File.WriteAllBytes(temp,bytes);
+            if(repair) File.Replace(temp,path,path+".broken-"+Guid.NewGuid().ToString("N"));
+            else File.Move(temp,path);
+        }
         finally { if(File.Exists(temp)) File.Delete(temp); }
         return id;
     }
@@ -169,13 +177,15 @@ internal static class NoteImages
 
     public static Agenda? Import(string path,Func<Agenda,bool> confirm)
     {
-        if(!path.EndsWith(".zip",StringComparison.OrdinalIgnoreCase))
+        using var input=File.OpenRead(path);
+        bool packed=input.ReadByte()==0x50 && input.ReadByte()==0x4b;
+        input.Position=0;
+        if(!packed)
         {
-            var plain=Storage.Parse<Agenda>(path);
+            var plain=Storage.Parse<Agenda>(input,path);
             if(Ids(plain).Any()) throw new InvalidDataException("含图片的便签请使用完整的 ZIP 存档。");
             return confirm(plain) ? plain : null;
         }
-        using var input=File.OpenRead(path);
         using var zip=new ZipArchive(input,ZipArchiveMode.Read);
         Stream Open(string name) => zip.GetEntry(name)?.Open() ?? throw new InvalidDataException("存档缺少文件 "+name);
         Agenda incoming;
