@@ -22,6 +22,7 @@ internal sealed class NoteList : StackPanel
         internal string? Picture;
         internal int? CustomSize;
         internal string? CustomInk;
+        internal bool Bold;
 
         internal Row()
         {
@@ -35,6 +36,8 @@ internal sealed class NoteList : StackPanel
 
     private readonly Action changed;
     private Row? editing;
+    private ContextMenu? lineMenu;
+    internal Action<bool>? EditingChanged;
     private readonly TextBox editor = new()
     {
         BorderThickness=new Thickness(0), Padding=new Thickness(0),
@@ -53,7 +56,7 @@ internal sealed class NoteList : StackPanel
     internal NotePicture[] Pictures => Rows.Select((r,i)=>r.Picture==null ? null : new NotePicture(i,r.Picture))
         .OfType<NotePicture>().ToArray();
     internal NoteLineStyle[] LineStyles => Rows.Select((row,index)=>
-        row.CustomSize==null && row.CustomInk==null ? null : new NoteLineStyle(index,row.CustomSize,row.CustomInk))
+        row.CustomSize==null && row.CustomInk==null && !row.Bold ? null : new NoteLineStyle(index,row.CustomSize,row.CustomInk,row.Bold))
         .OfType<NoteLineStyle>().ToArray();
     internal bool Photo => Children.Count==1 && Rows.First().Picture!=null;
     internal Action<string>? ShowPicture;
@@ -73,7 +76,7 @@ internal sealed class NoteList : StackPanel
             if(editing.Value.Length==0) editing.Check.IsChecked=false;
             changed();
         };
-        editor.LostKeyboardFocus+=(_,_)=>EndEdit();
+        editor.LostKeyboardFocus+=(_,_)=>{ if(lineMenu==null) EndEdit(); };
         editor.PreviewKeyDown+=KeyPressed;
         DataObject.AddPastingHandler(editor,(_,e)=>{
             if(e.DataObject.GetData(DataFormats.UnicodeText) is not string text ||
@@ -107,6 +110,7 @@ internal sealed class NoteList : StackPanel
             var row=(Row)Children[style.Line];
             row.CustomSize=style.Size;
             row.CustomInk=style.Ink;
+            row.Bold=style.Bold;
         }
         Format(size,ink);
     }
@@ -135,6 +139,7 @@ internal sealed class NoteList : StackPanel
             var brush=row.CustomInk==null ? ink : UI.Paint(row.CustomInk);
             row.Content.MinHeight=Math.Ceiling(font*1.35);
             row.Label.FontSize=row.Number.FontSize=font;
+            row.Label.FontWeight=row.Number.FontWeight=row.Bold ? FontWeights.Bold : FontWeights.Normal;
             row.Label.Foreground=row.Number.Foreground=row.Check.Background=brush;
             row.Check.BorderBrush=outline;
             row.Check.Margin=new Thickness(0,Math.Max(0,(font*1.35-12)/2),0,0);
@@ -157,20 +162,28 @@ internal sealed class NoteList : StackPanel
     private void StyleEditor(Row row)
     {
         editor.FontSize=row.Label.FontSize;
+        editor.FontWeight=row.Label.FontWeight;
         editor.Foreground=editor.CaretBrush=row.Label.Foreground;
     }
 
-    internal ContextMenu FormatMenu(int index)
+    private void SetStyle(Row row,int? font,string? color,bool bold)
+    {
+        if(!Children.Contains(row)) return;
+        row.CustomSize=font;
+        row.CustomInk=color;
+        row.Bold=bold;
+        Format(size,ink);
+        changed();
+    }
+
+    internal ContextMenu FormatMenu(int index,bool includeEditing=true)
     {
         var row=(Row)Children[index];
         var menu=new ContextMenu();
-        void Apply(int? font,string? color)
-        {
-            row.CustomSize=font;
-            row.CustomInk=color;
-            Format(size,ink);
-            changed();
-        }
+        void Apply(int? font,string? color) => SetStyle(row,font,color,row.Bold);
+        var bold=UI.MenuItem(menu,row.Bold ? "取消加粗" : "本行加粗",
+            ()=>SetStyle(row,row.CustomSize,row.CustomInk,!row.Bold),shortcut:editing==row ? "Ctrl+B" : "");
+        bold.Icon=UI.Icon("\uE8DD");
         var fonts=new MenuItem { Header="本行字号",Icon=UI.Icon("\uE8E9") };
         menu.Items.Add(fonts);
         UI.MenuItem(fonts,"跟随便签",()=>Apply(null,row.CustomInk)).IsChecked=row.CustomSize==null;
@@ -188,8 +201,38 @@ internal sealed class NoteList : StackPanel
         }
         UI.MenuItem(colors,"更多颜色…",()=>MainWindow.PickColor(row.CustomInk ?? UI.Palette[0],hex=>Apply(row.CustomSize,hex)));
         menu.Items.Add(new Separator());
-        UI.MenuItem(menu,"恢复默认样式",()=>Apply(null,null),row.CustomSize!=null || row.CustomInk!=null);
+        UI.MenuItem(menu,"恢复默认样式",()=>SetStyle(row,null,null,false),row.CustomSize!=null || row.CustomInk!=null || row.Bold)
+            .Icon=UI.Icon("\uE777");
+        if(includeEditing && editing==row)
+        {
+            menu.Items.Add(new Separator());
+            UI.MenuItem(menu,"剪切",editor.Cut,editor.SelectionLength>0,"Ctrl+X");
+            UI.MenuItem(menu,"复制",editor.Copy,editor.SelectionLength>0,"Ctrl+C");
+            UI.MenuItem(menu,"粘贴",editor.Paste,shortcut:"Ctrl+V");
+            UI.MenuItem(menu,"全选",editor.SelectAll,shortcut:"Ctrl+A");
+        }
         return menu;
+    }
+
+    internal void ShowFormat(FrameworkElement anchor)
+    {
+        if(editing!=null) OpenFormat(editing,anchor);
+    }
+
+    private void OpenFormat(Row row,FrameworkElement? anchor=null)
+    {
+        var menu=FormatMenu(Children.IndexOf(row),includeEditing:anchor==null);
+        menu.PlacementTarget=anchor ?? row;
+        if(anchor!=null) menu.Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        if(row==editing)
+        {
+            lineMenu=menu;
+            menu.Closed+=(_,_)=>{
+                lineMenu=null;
+                if(editing==row && Window.GetWindow(this)?.IsActive==true) editor.Focus();
+            };
+        }
+        menu.IsOpen=true;
     }
 
     private void Insert(int index,string text,bool done=false)
@@ -197,9 +240,8 @@ internal sealed class NoteList : StackPanel
         var row=new Row { Value=text };
         row.Check.IsChecked=done && text.Length>0;
         row.PreviewMouseRightButtonUp+=(_,e)=>{
-            if(editing==row && editor.IsMouseOver) return;
             e.Handled=true;
-            FormatMenu(Children.IndexOf(row)).IsOpen=true;
+            OpenFormat(row);
         };
         row.Check.Click+=(_,_)=>{ StyleRow(row); changed(); };
         row.MouseLeftButtonDown+=(_,e)=>{
@@ -303,6 +345,7 @@ internal sealed class NoteList : StackPanel
         editor.Text=row.Value;
         editor.IsUndoEnabled=true;
         editing=row;
+        EditingChanged?.Invoke(true);
         StyleEditor(row);
         row.Content.Child=editor;
         UpdateLayout();
@@ -315,6 +358,7 @@ internal sealed class NoteList : StackPanel
     {
         if(editing is not Row row) return;
         editing=null;
+        EditingChanged?.Invoke(false);
         row.Content.Child=row.Label;
         StyleRow(row);
     }
@@ -354,7 +398,8 @@ internal sealed class NoteList : StackPanel
         {
             last.CustomSize=row.CustomSize;
             last.CustomInk=row.CustomInk;
-            if(moveStyle) { row.CustomSize=null; row.CustomInk=null; }
+            last.Bold=row.Bold;
+            if(moveStyle) { row.CustomSize=null; row.CustomInk=null; row.Bold=false; }
         }
         if(moveCheck && tail.Length>0)
         {
@@ -370,7 +415,11 @@ internal sealed class NoteList : StackPanel
     {
         if(editing is not Row row) return;
         int index=Children.IndexOf(row);
-        if(e.Key==Key.Enter) InsertLines("\n");
+        if(e.Key==Key.B && Keyboard.Modifiers==ModifierKeys.Control)
+        {
+            if(!e.IsRepeat) SetStyle(row,row.CustomSize,row.CustomInk,!row.Bold);
+        }
+        else if(e.Key==Key.Enter) InsertLines("\n");
         else if(e.Key==Key.Escape) EndEdit();
         else if(e.Key==Key.Back && row.Value.Length==0 && Children.Count>1)
         {

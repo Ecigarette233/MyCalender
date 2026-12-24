@@ -116,7 +116,7 @@ internal sealed record Todo(DateTime Date, string Title, int Color = 0, bool Don
 
 internal enum NoteMarker { Numbered, Bullet, None }
 internal sealed record NotePicture(int Line,string Id);
-internal sealed record NoteLineStyle(int Line,int? Size,string? Ink);
+internal sealed record NoteLineStyle(int Line,int? Size,string? Ink,bool Bold=false);
 
 internal sealed record StickyNote
 {

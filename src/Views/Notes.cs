@@ -158,8 +158,13 @@ public partial class MainWindow
             bar.Children.Add(button);
         }
         var body=new NoteList(Changed) { ShowPicture=key=>PreviewPicture(sheet,key) };
+        var format=new Button { Content="Aa",ToolTip="本行格式 · 字号、颜色、加粗",Focusable=false,
+            Visibility=Visibility.Collapsed,Width=32,Height=32,Padding=new Thickness(0),
+            HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,0,32,0) };
+        format.Click+=(_,_)=>body.ShowFormat(format);
+        body.EditingChanged+=editing=>format.Visibility=editing ? Visibility.Visible : Visibility.Collapsed;
+        bar.Children.Add(format);
         sheet.MouseRightButtonUp+=(_,e)=>{
-            if(Keyboard.FocusedElement is TextBox { IsMouseOver:true }) return;
             e.Handled=true;
             if(SaveNote() && noteViews.ContainsKey(id)) NoteMenu(id).IsOpen=true;
         };

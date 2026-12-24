@@ -445,7 +445,7 @@ public partial class MainWindow
             Group("任务编辑",("编辑任务","双击日期或任务"),("更改日期","拖动任务"),("更多操作","右键任务"),
                 ("新增一行","Enter"),("清空当天","Ctrl+A 后按退格"),("切换粗体","Ctrl+B"),("保存","Ctrl+Enter"),("取消编辑","Esc 或点击桌面"));
             Group("日历操作",("编辑今天的任务","Ctrl+N"),("搜索","Ctrl+F"),("撤销","Ctrl+Z"),("重做","Ctrl+Y"),
-                ("上一页 / 下一页","Page Up / Page Down"),("回到今天","Home"),("暂停卡片吸附","按住 Shift 拖动"),("便签行样式","右键文字"));
+                ("上一页 / 下一页","Page Up / Page Down"),("回到今天","Home"),("暂停卡片吸附","按住 Shift 拖动"),("便签行样式","右键文字或点 Aa"));
             Section("提醒与许可");
             void Detail(string label,string text)
             {

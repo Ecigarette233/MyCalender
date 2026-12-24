@@ -695,7 +695,52 @@ public partial class MainWindow
         double editX=line.TranslatePoint(line.GetRectFromCharacterIndex(0).TopLeft,sticky.Body).X;
         Check(Math.Abs(editX-labelX)<.9 && line.FontSize==18 && line.Foreground.ToString()==UI.Paint(UI.Palette[3]).ToString(),
             $"note line keeps formatting and position ({labelX} to {editX})");
+        void FormatCommand(UIElement target,string command,string? option=null)
+        {
+            if(target is Button button) button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            else target.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,Environment.TickCount,MouseButton.Right)
+                { RoutedEvent=Mouse.PreviewMouseUpEvent });
+            Dispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);
+            var menu=PresentationSource.CurrentSources.OfType<PresentationSource>()
+                .Where(p=>p.RootVisual!=null).SelectMany(p=>Controls<ContextMenu>(p.RootVisual))
+                .Single(m=>m.IsOpen && m.Items.OfType<MenuItem>().Any(item=>item.Header as string=="本行颜色"));
+            try
+            {
+                var item=menu.Items.OfType<MenuItem>().Single(m=>m.Header as string==command);
+                if(option!=null)
+                {
+                    item.IsSubmenuOpen=true;
+                    menu.UpdateLayout();
+                    item=item.Items.OfType<MenuItem>().Single(m=>m.Header as string==option);
+                }
+                item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            }
+            finally { menu.IsOpen=false; }
+            Dispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);
+        }
+        var format=Controls<Button>(sticky.Sheet).Single(b=>b.Content as string=="Aa");
+        line.Select(1,2);
+        Check(format.IsVisible && !format.Focusable,"line format button while editing");
+        FormatCommand(line,"本行加粗");
+        FormatCommand(format,"本行颜色","蓝");
+        FormatCommand(line,"本行字号","20");
+        Check(line.FontWeight==FontWeights.Bold && line.FontSize==20 && line.SelectedText=="理资" &&
+            line.Foreground.ToString()==UI.Paint(UI.Palette[4]).ToString() && SaveNote() &&
+            Storage.Parse<Agenda>(Storage.Items).Notes[0].LineStyles.Single()==new NoteLineStyle(0,20,UI.Palette[4],true),
+            "edit menu and toolbar preserve selection and save only the active row");
+        Snapshot(sticky.Sheet,"note-editing");
         sticky.Body.EndEdit();
+        Check(!format.IsVisible && label.FontWeight==FontWeights.Bold &&
+            Controls<TextBlock>(sticky.Body).Single(t=>t.Text=="复习第二章").FontWeight==FontWeights.Normal,
+            "bold remains local to one row");
+        FormatCommand(label,"恢复默认样式");
+        Check(sticky.Body.LineStyles.Length==0 && label.FontWeight==FontWeights.Normal && label.FontSize==prefs.NoteSize,
+            "read mode context menu clears all line overrides");
+        FormatCommand(label,"本行加粗");
+        Check(sticky.Body.LineStyles.Single()==new NoteLineStyle(0,null,null,true),"bold alone creates a style");
+        SetStyle("本行字号","18");
+        SetStyle("本行颜色","绿");
+        Check(SaveNote(),"save bold with existing styles");
         Snapshot(sticky.Sheet,"styled-note");
         var firstText=sticky.Body.Text;
         void Press(Key key) => line.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
@@ -775,7 +820,7 @@ public partial class MainWindow
         var archive=agenda with {Tints=new Dictionary<DateTime,string>{{day,"#445566"}}};
         Storage.Save(sample,archive,backup:false);
         var restored=Storage.Parse<Agenda>(sample);
-        Check(restored.Notes[0].LineStyles.Single()==new NoteLineStyle(0,18,UI.Palette[3]),"portable note formatting");
+        Check(restored.Notes[0].LineStyles.Single()==new NoteLineStyle(0,18,UI.Palette[3],true),"portable note formatting");
         Check(restored.Notes.Count==2 && restored.Notes[0].Text==firstText && restored.Notes[0].Pinned &&
             restored.Notes[0].CheckedLines.SequenceEqual(new[]{1}) && restored.Notes[1].Text=="第二张" &&
             restored.Tasks.Count==2 && restored.Tints[day]=="#445566","portable archive");
@@ -968,11 +1013,11 @@ public partial class MainWindow
         sheet.Dispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);
     }
 
-    private static void TestSnap(Window sheet,Window neighbor,Action<bool> enable)
+    private static void TestSnap(Window sheet,Window neighbor,Action<bool> enable,int spacing=8)
     {
         var hwnd=new System.Windows.Interop.WindowInteropHelper(sheet).Handle;
         GetWindowRect(new System.Windows.Interop.WindowInteropHelper(neighbor).Handle,out var target);
-        int gap=(int)Math.Round(VisualTreeHelper.GetDpi(sheet).DpiScaleX*8);
+        int gap=(int)Math.Round(VisualTreeHelper.GetDpi(sheet).DpiScaleX*spacing);
         var rect=new ScreenRect { Left=target.Left+5,Right=target.Right+5,
             Top=target.Bottom+gap+3,Bottom=target.Bottom+gap+203 };
         enable(false);
@@ -981,6 +1026,10 @@ public partial class MainWindow
         enable(true);
         SendRect(hwnd,0x216,0,ref rect);
         Check(rect.Left==target.Left && rect.Top==target.Bottom+gap && rect.Bottom-rect.Top==200,"live card snap");
+        rect=new ScreenRect { Left=target.Right+gap+3,Right=target.Right+gap+303,
+            Top=target.Top+2,Bottom=target.Bottom+2 };
+        SendRect(hwnd,0x216,0,ref rect);
+        Check(rect.Left==target.Right+gap && rect.Top==target.Top && rect.Right-rect.Left==300,"horizontal card snap");
     }
 
     private void CheckDesktopLayer()
@@ -1162,7 +1211,24 @@ public partial class MainWindow
         SaveGoal(goal with { Style=goal.Style with { Locked=false } });
         var resized=goalViews[goal.Id];
         var neighbor=goalViews.Single(p=>p.Key!=goal.Id).Value;
-        TestSnap(resized,neighbor,v=>prefs.GoalSnap=v);
+        TestSnap(resized,neighbor,v=>prefs.GoalSnap=v,0);
+        var original=CardPosition(goal.Style,0);
+        var adjacent=CardPosition(goal.Style,1);
+        Check(adjacent.Y-original.Y==goal.Style.Height || adjacent.X-original.X==goal.Style.Width,
+            "new countdowns have no default gap");
+        var neighborHandle=new System.Windows.Interop.WindowInteropHelper(neighbor).Handle;
+        GetWindowRect(neighborHandle,out var edge);
+        var dpi=VisualTreeHelper.GetDpi(resized);
+        resized.Left=edge.Left/dpi.DpiScaleX;
+        resized.Top=edge.Bottom/dpi.DpiScaleY;
+        FinishMove(resized);
+        var placed=Storage.Parse<Agenda>(Storage.Items).Goals.Single();
+        SaveGoal(placed with { Style=placed.Style with { Hidden=true } });
+        SaveGoal(placed);
+        resized=goalViews[goal.Id];
+        GetWindowRect(neighborHandle,out edge);
+        GetWindowRect(new System.Windows.Interop.WindowInteropHelper(resized).Handle,out var reopened);
+        Check(reopened.Top==edge.Bottom && reopened.Left==edge.Left,"countdown edges stay flush on reopen");
         resized.Width=354;
         resized.Height=108;
         resized.UpdateLayout();

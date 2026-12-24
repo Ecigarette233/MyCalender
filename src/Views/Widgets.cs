@@ -32,7 +32,7 @@ public partial class MainWindow
     }
 
     private Window Widget(string title,double minWidth,double minHeight,Func<IEnumerable<Window>> neighbors,
-        Func<bool> snap,Action<Window> moved)
+        Func<bool> snap,Action<Window> moved,int snapGap=8)
     {
         var sheet=Sheet(this,title,minWidth,minHeight);
         sheet.MinWidth=minWidth;
@@ -40,7 +40,7 @@ public partial class MainWindow
         sheet.WindowStartupLocation=WindowStartupLocation.Manual;
         sheet.ShowActivated=false;
         sheet.BorderThickness=new Thickness(0);
-        sheet.SourceInitialized+=(_,_)=>WidgetEdges(sheet,neighbors,snap,()=>moved(sheet));
+        sheet.SourceInitialized+=(_,_)=>WidgetEdges(sheet,neighbors,snap,()=>moved(sheet),snapGap);
         return sheet;
     }
 

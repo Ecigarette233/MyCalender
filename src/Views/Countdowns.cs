@@ -62,9 +62,10 @@ public partial class MainWindow
     private Point CardPosition(CardStyle style,int i)
     {
         var area=SystemParameters.WorkArea;
-        double height=style.Height+8;
+        double gap=prefs.GoalSnap ? 0 : 8;
+        double height=style.Height+gap;
         int rows=Math.Max(1,(int)((area.Height-50)/height));
-        return new Point(Left+12+(i/rows)*(style.Width+8),
+        return new Point(Left+12+(i/rows)*(style.Width+gap),
             Math.Min(Top+52,area.Bottom-rows*height)+(i%rows)*height);
     }
 
@@ -85,7 +86,7 @@ public partial class MainWindow
             if(!goalViews.TryGetValue(goal.Id,out var sheet))
             {
                 sheet=Widget("目标倒数日",CardStyle.MinWidth,CardStyle.MinHeight,
-                    ()=>goalViews.Values,()=>prefs.GoalSnap,RememberCard);
+                    ()=>goalViews.Values,()=>prefs.GoalSnap,RememberCard,snapGap:0);
                 goalViews.Add(goal.Id,sheet);
                 sheet.Closing+=(_,e)=>{
                     if(closing || !goalViews.ContainsKey(goal.Id)) return;

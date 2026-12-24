@@ -126,7 +126,7 @@ public partial class MainWindow
     private static extern bool GetWindowRect(nint hwnd,out ScreenRect rect);
 
     // WM_MOVING supplies physical screen coordinates, even across monitors.
-    private static void WidgetEdges(Window sheet,Func<IEnumerable<Window>> neighbors,Func<bool> snap,Action finished)
+    private static void WidgetEdges(Window sheet,Func<IEnumerable<Window>> neighbors,Func<bool> snap,Action finished,int snapGap)
     {
         DesktopLayer(sheet);
         var source=HwndSource.FromHwnd(new WindowInteropHelper(sheet).Handle);
@@ -137,17 +137,17 @@ public partial class MainWindow
             if(message==exitSizeMove) sheet.Dispatcher.InvokeAsync(finished);
             if(message!=moving || !snap() || (Keyboard.Modifiers & ModifierKeys.Shift)!=0) return IntPtr.Zero;
             var rect=Marshal.PtrToStructure<ScreenRect>(lp);
-            if(!SnapEdges(sheet,ref rect,neighbors())) return IntPtr.Zero;
+            if(!SnapEdges(sheet,ref rect,neighbors(),snapGap)) return IntPtr.Zero;
             Marshal.StructureToPtr(rect,lp,false);
             handled=true;
             return new IntPtr(1);
         });
     }
 
-    private static bool SnapEdges(Window sheet,ref ScreenRect rect,IEnumerable<Window> neighbors)
+    private static bool SnapEdges(Window sheet,ref ScreenRect rect,IEnumerable<Window> neighbors,int snapGap)
     {
         double scale=System.Windows.Media.VisualTreeHelper.GetDpi(sheet).DpiScaleX;
-        int gap=(int)Math.Round(8*scale),limit=(int)Math.Round(12*scale);
+        int gap=(int)Math.Round(snapGap*scale),limit=(int)Math.Round(12*scale);
         int dx=limit+1,dy=limit+1;
         static void Near(ref int best,int delta)
         {
