@@ -302,7 +302,12 @@ public partial class MainWindow
         Click(this,new DateTime(2027,1,1).ToString("MMMM",language));
         Check(focus==new DateTime(2027,1,1),"year boundary link");
         var day=new DateTime(2027,1,1);
-        Width=1120; Height=680;
+        // Start inside the work area so cancel tests restoration, not off-screen recovery.
+        var area=UI.WorkArea(this);
+        Width=Math.Min(1120,area.Width);
+        Height=Math.Min(680,area.Height);
+        Left=area.Left+(area.Width-Width)/2;
+        Top=area.Top+(area.Height-Height)/2;
         Navigate(day);
         UpdateLayout();
         Check(Enumerable.Range(0,3).All(i=>holidays.Get(day.AddDays(i))?.IsOffDay==true),"January holiday");
@@ -334,7 +339,7 @@ public partial class MainWindow
         prefs.View=1;
         Navigate(day);
         UpdateLayout();
-        // Windows can cap the requested window size on smaller CI desktops.
+        var originalRect=Pixels(this);
         var originalSize=RenderSize;
         double width=cells[day].ActualWidth;
         Check(ResizeMode==ResizeMode.NoResize,"calendar locked on startup");
@@ -346,6 +351,7 @@ public partial class MainWindow
         Check(cells[day].ActualWidth<width && ActualHeight<originalSize.Height,"resizing");
         CancelBounds(this,new RoutedEventArgs());
         Check(ResizeMode==ResizeMode.NoResize,"cancel locks calendar");
+        Check(Pixels(this)==originalRect,"cancel restores the original on-screen bounds");
         AdjustBounds();
         AcceptBounds(this,new RoutedEventArgs());
         Check(ResizeMode==ResizeMode.NoResize,"confirm locks calendar");
