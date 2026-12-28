@@ -272,7 +272,7 @@ public partial class MainWindow
         Add(body,header,0);
         // A focusable ScrollViewer consumes clicks in the space below the last task.
         var scroll=new ScrollViewer { Content=list, Focusable=false, HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,
-            VerticalScrollBarVisibility=ScrollBarVisibility.Auto };
+            VerticalScrollBarVisibility=ScrollBarVisibility.Hidden };
         scroll.PreviewMouseWheel+=(_,e)=>{if(scroll.ScrollableHeight<=0) PageWheel(scroll,e);};
         Add(body,scroll,0,1);
     }

@@ -137,6 +137,18 @@ public partial class MainWindow
         UpdateLayout();
         var cell=cells[day];
         var area=Controls<ScrollViewer>(cell).Single();
+        area.MaxHeight=12;
+        UpdateLayout();
+        Check(area.ScrollableHeight>0 && area.ComputedVerticalScrollBarVisibility==Visibility.Collapsed,
+            "overflowing calendar cell hides the scrollbar");
+        var wheel=new MouseWheelEventArgs(Mouse.PrimaryDevice,Environment.TickCount,-120) { RoutedEvent=Mouse.PreviewMouseWheelEvent };
+        area.RaiseEvent(wheel);
+        wheel.RoutedEvent=Mouse.MouseWheelEvent;
+        area.RaiseEvent(wheel);
+        UpdateLayout();
+        Check(area.VerticalOffset>0 && cells[day]==cell,"wheel still scrolls overflowing tasks within the cell");
+        area.ClearValue(MaxHeightProperty);
+        UpdateLayout();
         var point=area.TranslatePoint(new Point(area.ActualWidth/2,area.ActualHeight-5),cell);
         var target=(UIElement)cell.InputHitTest(point);
         var edit=Dispatcher.InvokeAsync(()=>{
