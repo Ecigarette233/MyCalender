@@ -56,7 +56,7 @@ internal static class UI
 
     public static Window Sheet(Window owner, string title, double width, double height)
     {
-        var area = SystemParameters.WorkArea;
+        var area = WorkArea(owner);
         return new Window
         {
             Owner = owner, Title = title, Width = Math.Min(width, area.Width), Height = Math.Min(height, area.Height),
@@ -88,24 +88,11 @@ internal static class UI
     public static Brush WidgetInk(Color color) =>
         color.R*.299+color.G*.587+color.B*.114>155 ? Paint("#343638") : Brushes.White;
 
-    public static void PositionWidget(Window sheet,double x,double y)
+    public static Rect WorkArea(Window owner)
     {
-        var dpi=VisualTreeHelper.GetDpi(sheet.Owner).DpiScaleX;
-        var area=System.Windows.Forms.Screen.FromPoint(
-            new System.Drawing.Point((int)(x*dpi),(int)(y*dpi))).WorkingArea;
-        sheet.Left=Clamp(x,area.Left/dpi,area.Right/dpi-sheet.Width);
-        sheet.Top=Clamp(y,area.Top/dpi,area.Bottom/dpi-sheet.Height);
-    }
-
-    public static void Near(Window window, FrameworkElement anchor)
-    {
-        var origin = anchor.PointToScreen(new Point());
-        var screen = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point((int)origin.X,(int)origin.Y));
-        var area = screen.WorkingArea;
-        var scale = VisualTreeHelper.GetDpi(anchor).DpiScaleX;
-        window.WindowStartupLocation = WindowStartupLocation.Manual;
-        window.Left = Clamp(origin.X / scale, area.Left / scale, Math.Max(area.Left / scale, area.Right / scale - window.Width));
-        window.Top = Clamp(origin.Y / scale, area.Top / scale, Math.Max(area.Top / scale, area.Bottom / scale - window.Height));
+        var dpi=VisualTreeHelper.GetDpi(owner).DpiScaleX;
+        var area=System.Windows.Forms.Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(owner).Handle).WorkingArea;
+        return new Rect(area.X/dpi,area.Y/dpi,area.Width/dpi,area.Height/dpi);
     }
 }
 

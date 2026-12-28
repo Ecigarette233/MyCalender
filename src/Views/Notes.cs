@@ -18,6 +18,7 @@ public partial class MainWindow
     private readonly DispatcherTimer noteDelay=new() { Interval=TimeSpan.FromMilliseconds(650) };
     private bool updatingNotes;
     private bool notesDirty;
+    private readonly Dictionary<Guid,Rect> noteMoves=[];
 
     private void NewNote()
     {
@@ -108,7 +109,8 @@ public partial class MainWindow
         {
             var size=note.Photo ? PictureSize(note.Pictures[0].Id,note.HideTitle) :
                 new Size(StickyNote.DefaultWidth,StickyNote.DefaultHeight);
-            ChangeNote(note.Id,n=>n with { Width=size.Width,Height=size.Height });
+            if(ChangeNote(note.Id,n=>n with { Width=size.Width,Height=size.Height }))
+                ResetWidget(note.Id,owner,size);
         }
         catch(Exception e) when(PictureError(e)) { MessageBox.Show(owner,e.Message,"无法读取图片尺寸"); }
     }
@@ -125,7 +127,13 @@ public partial class MainWindow
         Action? layoutChanged=null;
         var sheet=Widget(note.Photo ? "桌面图片" : "便签",StickyNote.MinWidth,StickyNote.MinHeight,
             ()=>noteViews.Values.Select(v=>v.Sheet),
-            ()=>noteViews[id].Body.Photo ? prefs.PictureSnap : prefs.NoteSnap,_=>Changed());
+            ()=>noteViews[id].Body.Photo ? prefs.PictureSnap : prefs.NoteSnap,w=>{
+                var saved=Capture(w) with { Width=w.Width,Height=w.Height };
+                Place(w,saved);
+                Remember(id,Capture(w) with { Width=w.Width,Height=w.Height });
+                noteMoves[id]=new Rect(w.Left,w.Top,w.Width,w.Height);
+                Changed();
+            });
         var frame=new Grid();
         sheet.Content=frame;
         var bar=new Grid { Height=32, VerticalAlignment=VerticalAlignment.Top,Background=Paint("#809AAC",.25) };
@@ -245,14 +253,19 @@ public partial class MainWindow
             var done=v.Body.CheckedLines;
             var pictures=v.Body.Pictures;
             var styles=v.Body.LineStyles;
-            return n with { Text=v.Body.Text,Left=v.Sheet.Left,Top=v.Sheet.Top,Pinned=v.Sheet.Topmost,
-                Width=v.Sheet.Width,Height=v.Sheet.Height,
+            if(noteMoves.TryGetValue(n.Id,out var move))
+                n=n with { Left=move.Left,Top=move.Top,Width=move.Width,Height=move.Height };
+            return n with { Text=v.Body.Text,Pinned=v.Sheet.Topmost,
                 LineStyles=n.LineStyles.SequenceEqual(styles) ? n.LineStyles : styles,
                 Pictures=n.Pictures.SequenceEqual(pictures) ? n.Pictures : pictures,
                 CheckedLines=n.CheckedLines.SequenceEqual(done) ? n.CheckedLines : done };
         }).ToList();
         notesDirty=false;
-        if(notes.SequenceEqual(agenda.Notes) || Commit(agenda with { Notes=notes })) return true;
+        if(notes.SequenceEqual(agenda.Notes) || Commit(agenda with { Notes=notes }))
+        {
+            noteMoves.Clear();
+            return true;
+        }
         notesDirty=true;
         return false;
     }
@@ -285,9 +298,10 @@ public partial class MainWindow
                     view.Layout(note.HideTitle);
                     SetPin(view.Pin,note.Pinned);
                     var offset=(i%6)*24;
-                    double x=note.Left ?? (i==0 ? prefs.NoteLeft : null) ?? Left+ActualWidth-Math.Min(note.Width,SystemParameters.WorkArea.Width)-offset;
-                    double y=note.Top ?? (i==0 ? prefs.NoteTop : null) ?? Top+52+offset;
-                    LayoutWidget(sheet,note.Pinned,note.Locked,note.Width,note.Height,x,y);
+                    LayoutWidget(note.Id,sheet,note.Pinned,note.Locked,note.Width,note.Height,
+                        note.Left ?? (i==0 ? prefs.NoteLeft : null),note.Top ?? (i==0 ? prefs.NoteTop : null),
+                        new Point(Left+ActualWidth-note.Width-offset,Top+52+offset));
+                    sheet.Tag=note;
                 }
                 sheet.Background=view.Body.Photo && note.HideTitle ? Paint("#000000",.005) : paper;
                 view.Body.Format(prefs.NoteSize,ink);

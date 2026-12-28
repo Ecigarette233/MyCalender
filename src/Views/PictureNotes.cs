@@ -15,7 +15,8 @@ public partial class MainWindow
 {
     private void ToggleNoteHeader(Guid id) => ChangeNote(id,n=>n with {
         HideTitle=!n.HideTitle,
-        Height=n.Locked ? n.Height : Math.Max(StickyNote.MinHeight,n.Height+(n.HideTitle ? 32 : -32))
+        Height=n.Locked ? n.Height : Math.Max(StickyNote.MinHeight,
+            (noteViews.TryGetValue(id,out var view) ? view.Sheet.Height : n.Height)+(n.HideTitle ? 32 : -32))
     });
 
     private static bool PictureError(Exception e) => e is IOException or InvalidDataException or
@@ -154,10 +155,9 @@ public partial class MainWindow
         BitmapSource bitmap;
         try { bitmap=NoteImages.Load(id); }
         catch(Exception e) when(PictureError(e)) { MessageBox.Show(owner,e.Message,"无法查看原图"); return; }
-        var area=SystemParameters.WorkArea;
+        var area=WorkArea(owner);
         var window=Sheet(owner,"图片预览",Math.Min(area.Width*.86,Math.Max(360,bitmap.PixelWidth+30)),
             Math.Min(area.Height*.86,Math.Max(240,bitmap.PixelHeight+96)));
-        window.WindowStartupLocation=WindowStartupLocation.CenterScreen;
         var frame=Frame(window,window.Title);
         var image=new Image { Source=bitmap,Stretch=Stretch.Uniform,Cursor=Cursors.Hand };
         var scroll=new ScrollViewer { Content=image };

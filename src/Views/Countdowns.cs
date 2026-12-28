@@ -61,7 +61,7 @@ public partial class MainWindow
 
     private Point CardPosition(CardStyle style,int i)
     {
-        var area=SystemParameters.WorkArea;
+        var area=WorkArea(this);
         double gap=prefs.GoalSnap ? 0 : 8;
         double height=style.Height+gap;
         int rows=Math.Max(1,(int)((area.Height-50)/height));
@@ -98,8 +98,8 @@ public partial class MainWindow
                 };
             }
             var style=goal.Style;
-            var point=CardPosition(style,i);
-            LayoutWidget(sheet,style.Pinned,style.Locked,style.Width,style.Height,style.Left ?? point.X,style.Top ?? point.Y);
+            var point=sheet.Tag==null && !layout.Windows.ContainsKey(goal.Id) ? CardPosition(style,i) : default;
+            LayoutWidget(goal.Id,sheet,style.Pinned,style.Locked,style.Width,style.Height,style.Left,style.Top,point);
             if(sheet.Tag as Goal!=goal || sheet.Content is not Grid { Tag:DateTime rendered } || rendered!=today)
                 DrawGoal(sheet,goal);
             sheet.Tag=goal;
@@ -111,6 +111,7 @@ public partial class MainWindow
     {
         if(closing || !sheet.IsVisible || sheet.Tag is not Goal goal || goal.Style.Locked) return;
         var style=goal.Style;
+        Remember(goal.Id,Capture(sheet));
         var next=style with { Left=sheet.Left,Top=sheet.Top,Width=sheet.ActualWidth,Height=sheet.ActualHeight };
         if(next!=style && !SaveGoal(goal with {Style=next})) UpdateGoals();
     }
@@ -212,7 +213,11 @@ public partial class MainWindow
         WidgetCommands(menu,"倒数日",style.Pinned,style.Locked,
             ()=>Change(style with { Pinned=!style.Pinned }),
             ()=>Change(style with { Locked=!style.Locked }),
-            ()=>Change(style with { Width=CardStyle.DefaultWidth,Height=CardStyle.DefaultHeight }),
+            ()=>{
+                var size=new Size(CardStyle.DefaultWidth,CardStyle.DefaultHeight);
+                if(SaveGoal(goal with { Style=style with { Width=size.Width,Height=size.Height } }))
+                    ResetWidget(goal.Id,owner,size);
+            },
             ()=>Change(style with { Hidden=true }),()=>RemoveGoal(owner,goal),Linked(goal));
         return menu;
     }

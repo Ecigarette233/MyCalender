@@ -484,7 +484,7 @@ public partial class MainWindow
         var reset=Button("恢复默认设置",()=>
         {
             if (MessageBox.Show(window,"重置外观和行为设置？","MyCalender",MessageBoxButton.YesNo)!=MessageBoxResult.Yes) return;
-            prefs=new Settings { Left=Left,Top=Top,Width=ActualWidth,Height=ActualHeight };
+            prefs=new Settings { Left=Left,Top=Top,Width=ActualWidth,Height=ActualHeight,Layouts=prefs.Layouts };
             ApplySettings();
             DelaySettings();
             Open(page);

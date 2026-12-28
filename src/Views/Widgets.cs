@@ -40,17 +40,47 @@ public partial class MainWindow
         sheet.WindowStartupLocation=WindowStartupLocation.Manual;
         sheet.ShowActivated=false;
         sheet.BorderThickness=new Thickness(0);
-        sheet.SourceInitialized+=(_,_)=>WidgetEdges(sheet,neighbors,snap,()=>moved(sheet),snapGap);
+        sheet.DpiChanged+=(_,_)=>QueueDesktop();
+        sheet.SourceInitialized+=(_,_)=>WidgetEdges(sheet,neighbors,snap,()=>{
+            if(!closing && sheet.IsVisible && SameDesktop()) moved(sheet);
+        },snapGap);
         return sheet;
     }
 
-    private static void LayoutWidget(Window sheet,bool pinned,bool locked,double width,double height,double x,double y)
+    private void ResetWidget(Guid id,Window sheet,Size size)
+    {
+        var saved=Capture(sheet) with { Width=size.Width,Height=size.Height };
+        Remember(id,saved);
+        Place(sheet,saved);
+    }
+
+    private void LayoutWidget(Guid id,Window sheet,bool pinned,bool locked,double width,double height,
+        double? left,double? top,Point fallback)
     {
         sheet.Topmost=pinned;
         sheet.ResizeMode=locked ? ResizeMode.NoResize : ResizeMode.CanResize;
-        sheet.Width=Math.Min(width,SystemParameters.WorkArea.Width);
-        sheet.Height=Math.Min(height,SystemParameters.WorkArea.Height);
-        PositionWidget(sheet,x,y);
+        var previous=sheet.Tag switch {
+            StickyNote n=>(n.Left,n.Top,n.Width,n.Height),
+            Goal { Style:var c }=>(c.Left,c.Top,c.Width,c.Height),
+            _=>default
+        };
+        bool known=layout.Windows.TryGetValue(id,out var saved);
+        if(known && sheet.Tag!=null)
+        {
+            if(previous==(left,top,width,height) || noteMoves.ContainsKey(id)) return;
+            // Undo, reset size and picture header changes apply to this layout only.
+            if((previous.Left,previous.Top)==(left,top) || (left==sheet.Left && top==sheet.Top))
+                saved=Capture(sheet) with { Width=width,Height=height };
+            else known=false;
+        }
+        if(!known)
+        {
+            var anchor=DisplayLayout.Best(displays,Pixels(this));
+            saved=left.HasValue && top.HasValue ? Legacy(left.Value,top.Value,width,height) :
+                anchor.Capture(fallback.X*anchor.Scale,fallback.Y*anchor.Scale,width,height);
+        }
+        Remember(id,saved);
+        Place(sheet,saved);
     }
 
     private static void WidgetCommands(ContextMenu menu,string name,bool pinned,bool locked,

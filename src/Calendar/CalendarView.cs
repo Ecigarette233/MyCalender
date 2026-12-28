@@ -115,7 +115,10 @@ public partial class MainWindow
         {
             string endFormat=visibleStart.Year==visibleEnd.Year ? "MM.dd" : "yyyy.MM.dd";
             string range=visibleStart.ToString("yyyy.MM.dd",language)+" – "+visibleEnd.ToString(endFormat,language);
-            Heading.Content=compact ? visibleStart.ToString("M/d",language)+" – "+visibleEnd.ToString("M/d",language) : range;
+            var middle=visibleStart.AddDays((visibleEnd-visibleStart).Days/2);
+            Heading.Content=focus==today && today>=visibleStart && today<=visibleEnd
+                ? today.ToString(compact ? "M月d日 ddd" : "M月d日  dddd",language)
+                : middle.ToString("yyyy年M月",language);
             Heading.ToolTip=range+" · 选择日期 · Home 回到今天";
         }
         else
@@ -212,33 +215,42 @@ public partial class MainWindow
 
     private void Fill(Border cell, DateTime day)
     {
-        var label = Label(day.Day == 1 && prefs.View != 1 ? day.ToString("M/d", CultureInfo.InvariantCulture)
-            : day.Day.ToString(),prefs.DaySize,foreground);
-        label.VerticalAlignment=VerticalAlignment.Top;
+        var label = Label(day.Day.ToString(),prefs.DaySize,foreground);
         if (prefs.View == 1 && day.Month != focus.Month) label.Opacity = .55;
         if (day==today) label.FontWeight=FontWeights.Bold;
         FrameworkElement header=label;
-        if (prefs.Holidays && holidays.Get(day) is { } holiday)
+        var holiday=prefs.Holidays ? holidays.Get(day) : null;
+        bool monthStart=day.Day==1 && prefs.View!=1;
+        if (holiday!=null || monthStart)
         {
-            var top = new DockPanel { LastChildFill=false };
+            var top = new DockPanel { LastChildFill=false,HorizontalAlignment=HorizontalAlignment.Left };
             top.Children.Add(label);
             header=top;
-            var tag = new Border
+            string? caption=monthStart ? day.ToString("M月",language) : null;
+            bool festival=false;
+            if(holiday!=null)
             {
-                Background=Paint(holiday.IsOffDay ? "#169857":"#C5623D"), Padding=new Thickness(3,0,3,1),
-                Margin=new Thickness(5,0,0,0), VerticalAlignment=VerticalAlignment.Center,
-                Child=Label(holiday.IsOffDay ? "休" : "班",11), ToolTip=holiday.Name+(holiday.IsOffDay ? "放假" : "调休上班")
-            };
-            var previous = holidays.Get(day.AddDays(-1));
-            if (holiday.IsOffDay && (previous?.IsOffDay != true || previous.Name != holiday.Name))
+                var tag=new Border {
+                    Background=Paint(holiday.IsOffDay ? "#169857":"#C5623D"), Padding=new Thickness(3,0,3,1),
+                    Margin=new Thickness(5,0,0,0), VerticalAlignment=VerticalAlignment.Center,
+                    Child=Label(holiday.IsOffDay ? "休" : "班",11), ToolTip=holiday.Name+(holiday.IsOffDay ? "放假" : "调休上班")
+                };
+                DockPanel.SetDock(tag,Dock.Right);
+                top.Children.Add(tag);
+                var previous=holidays.Get(day.AddDays(-1));
+                festival=holiday.IsOffDay && (previous?.IsOffDay!=true || previous.Name!=holiday.Name);
+                if(festival) caption=holiday.Name;
+            }
+            if(caption!=null)
             {
-                var name = Label(holiday.Name,Math.Min(13,prefs.DaySize),Brushes.Gold);
+                var name=Label(caption,Math.Min(festival ? 13 : 11,prefs.DaySize),festival ? Brushes.Gold : foreground);
+                if(!festival) name.Opacity=.74;
                 name.Margin = new Thickness(6,0,0,0);
                 name.MaxWidth=70;
                 top.Children.Add(name);
             }
-            top.Children.Add(tag);
         }
+        header.VerticalAlignment=VerticalAlignment.Top;
         cell.Child=header;
         if (privateMode) return;
         var tasks = OnDay(day).Where(t=>prefs.ShowDone || !t.Finished(day));

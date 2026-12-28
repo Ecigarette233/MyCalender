@@ -34,12 +34,8 @@ public partial class MainWindow : Window
         ShowActivated = false;
         prefs = settings.GetAwaiter().GetResult();
         noteDelay.Tick+=(_,_)=>SaveNote();
-        var area = SystemParameters.WorkArea;
-        Width = UI.Clamp(prefs.Width ?? area.Width * .9, MinWidth, Math.Max(MinWidth,area.Width));
-        Height = UI.Clamp(prefs.Height ?? area.Height * .88, MinHeight, Math.Max(MinHeight,area.Height));
-        Left = prefs.Left ?? area.Left + (area.Width - Width)/2;
-        Top = prefs.Top ?? area.Top + (area.Height - Height)/2;
         saveDelay.Tick += (_,_) => SaveSettings();
+        InitializeDesktop();
         clock.Tick += (_,_) => Tick();
         Loaded += Start;
         void Start(object sender, RoutedEventArgs args)
@@ -52,20 +48,12 @@ public partial class MainWindow : Window
             Ready();
             if (Storage.Recovery.Length > 0) MessageBox.Show(this,Storage.Recovery, "MyCalender");
         }
-        DpiChanged += (_,_) => { if (index != null) Render(); };
-        SizeChanged += (_,_) => { UpdateHeader(); RememberBounds(); };
-        LocationChanged += (_,_) => RememberBounds();
+        DpiChanged += (_,_) => { QueueDesktop(); if (index != null) Render(); };
+        SizeChanged += (_,_) => UpdateHeader();
     }
 
     private void Ready()
     {
-        var point = PointToScreen(new Point(0,0));
-        if (!Forms.Screen.AllScreens.Any(s => s.WorkingArea.IntersectsWith(
-            new Drawing.Rectangle((int)point.X,(int)point.Y,200,38))))
-        {
-            Left = SystemParameters.WorkArea.Left + 10;
-            Top = SystemParameters.WorkArea.Top + 10;
-        }
         ApplyCalendar();
         Tick(startup:true);
         Dispatcher.InvokeAsync(() =>
@@ -192,6 +180,9 @@ public partial class MainWindow : Window
     private void RememberBounds()
     {
         if (!IsLoaded || originalBounds.HasValue || WindowState != WindowState.Normal) return;
+        var saved=Capture(this);
+        Remember(Guid.Empty,saved);
+        Place(this,saved);
         prefs.Left = Left;
         prefs.Top = Top;
         prefs.Width = ActualWidth;
@@ -221,6 +212,7 @@ public partial class MainWindow : Window
     protected override void OnClosing(CancelEventArgs e)
     {
         if (!SaveNote()) e.Cancel = true;
+        PruneLayouts();
         if (!SaveSettings() && MessageBox.Show(this,"设置未保存，仍要退出吗？","MyCalender",
                 MessageBoxButton.YesNo) != MessageBoxResult.Yes) e.Cancel = true;
         if (!e.Cancel) closing = true;
@@ -230,6 +222,7 @@ public partial class MainWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         clock.Stop();
+        displayDelay.Stop();
         noteDelay.Stop();
         saveDelay.Stop();
         SystemEvents.TimeChanged -= TimeChanged;
@@ -245,7 +238,7 @@ public partial class MainWindow : Window
     private void TimeChanged(object? sender, EventArgs e) => Dispatcher.InvokeAsync(()=>Tick());
     private void PowerChanged(object sender, PowerModeChangedEventArgs e)
     {
-        if (e.Mode == PowerModes.Resume) Dispatcher.InvokeAsync(()=>Tick());
+        if (e.Mode == PowerModes.Resume) Dispatcher.InvokeAsync(()=>{ QueueDesktop(); Tick(); });
     }
 
     private void SetTools(bool show)

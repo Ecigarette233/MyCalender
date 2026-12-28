@@ -92,6 +92,7 @@ public partial class MainWindow
     private nint ResizeHitTest(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
     {
         const int wmNcHitTest = 0x84;
+        if(message is 0x7E or 0x1A) QueueDesktop(); // WM_DISPLAYCHANGE, WM_SETTINGCHANGE
         if (message != wmNcHitTest || !originalBounds.HasValue || WindowState != WindowState.Normal) return 0;
         return ResizeEdge(this,lParam,ref handled);
     }
@@ -175,12 +176,12 @@ public partial class MainWindow
         return dx!=0 || dy!=0;
     }
 
-    private Rect? originalBounds;
+    private Placement? originalBounds;
 
     private void AdjustBounds()
     {
         if (originalBounds.HasValue) return;
-        originalBounds = new Rect(Left, Top, ActualWidth, ActualHeight);
+        originalBounds = Capture(this);
         ResizeMode = ResizeMode.CanResize;
         Adjust.Visibility = Visibility.Visible;
         SetTools(false);
@@ -192,16 +193,20 @@ public partial class MainWindow
 
     private void CancelBounds(object sender, RoutedEventArgs e)
     {
-        if (originalBounds is not Rect saved) return;
-        Left = saved.Left;
-        Top = saved.Top;
-        Width = saved.Width;
-        Height = saved.Height;
+        if (originalBounds is not Placement saved) return;
+        FinishAdjustment();
+        Place(this,saved);
         UpdateLayout();
-        AcceptBounds(sender,e);
     }
 
     private void AcceptBounds(object sender, RoutedEventArgs e)
+    {
+        if(!SameDesktop()) return;
+        FinishAdjustment();
+        RememberBounds();
+    }
+
+    private void FinishAdjustment()
     {
         originalBounds = null;
         Adjust.Visibility = Visibility.Collapsed;
@@ -209,7 +214,6 @@ public partial class MainWindow
         Bar.IsEnabled = true;
         Days.IsEnabled = true;
         ResizeMode = ResizeMode.NoResize;
-        RememberBounds();
     }
 }
 

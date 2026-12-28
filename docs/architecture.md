@@ -10,6 +10,7 @@ MyCalender is a Windows desktop process with a WPF UI and a local JSON store. Th
 | `src/Calendar/Actions.cs` and `CalendarView.cs` | Save changes, undo and redo, render cells, drag and drop |
 | `src/Views` | Main window, editor, schedule form, preferences, notes, menus and search |
 | `src/Views/Widgets.cs` | Shared desktop window layout, card commands and management lists for cards and templates |
+| `src/Services/Displays.cs`, `DisplayLayout.cs` and `src/Views/DesktopLayout.cs` | Monitor discovery, placement calculations and desktop window restoration |
 | `src/Views/Notes.cs` and `NoteList.cs` | Note windows and delayed saves, checklist rows and a single reusable editor per note |
 | `src/Views/BatchEditor.cs` and `Templates.cs` | Configure reusable columns and defaults, validate rows and save a batch in one undoable commit |
 | `src/Views/Countdowns.cs` | Display standalone goals and derive linked cards from unfinished tasks |
@@ -17,6 +18,14 @@ MyCalender is a Windows desktop process with a WPF UI and a local JSON store. Th
 | `src/Services` | Local storage, public holiday retrieval, reminder timing and native window behavior |
 | `installer` and `scripts` | Folder validation, deployment and packaging |
 | `tests` | Repeatable desktop and installer checks |
+
+### Display changes
+
+The newest of eight profiles comes first in `settings.json`. Each key combines monitor identifiers, pixel resolutions and effective DPI. A monitor can move to the left of the primary or change its work area without losing its layout. Placements store offsets and sizes in device-independent units relative to the monitor's work area. The calendar uses the empty GUID. Other windows use their existing item IDs. Profiles stay out of exported agendas.
+
+At startup and after a burst of display changes, the UI maps each placement to physical pixels. The calendar follows work area proportions. Cards retain their logical size where possible. Missing screens fall back to the primary display. Automatic moves leave the source profile and agenda intact. Confirming a calendar adjustment or finishing a card drag updates the active profile.
+
+For hardware verification, try a 150% laptop and a 100% external display on its left. Arrange cards on both, unplug the external display while editing, reconnect it, then restart with both attached. Check that text survives, the saved positions return and dialogs stay accessible. Repeat after changing the primary display and rotating the external monitor.
 
 ## Change flow
 

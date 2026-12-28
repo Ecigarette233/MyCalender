@@ -188,6 +188,11 @@ internal static class Storage
         }
         if (result is Settings s)
         {
+            s.Layouts=(s.Layouts ?? []).Where(l=>l?.Windows!=null && !string.IsNullOrEmpty(l.Key))
+                .Take(DisplayLayout.Limit).ToList();
+            foreach(var layout in s.Layouts)
+                foreach(var id in layout.Windows.Where(p=>!p.Value.Valid()).Select(p=>p.Key).ToArray())
+                    layout.Windows.Remove(id);
             if(s.Semester==null || s.SemesterEnd<s.Semester) s.SemesterEnd=null;
             if (s.Width is <=0 or >1000000 || s.Height is <=0 or >1000000 ||
                 Math.Abs(s.Left??0)>1000000 || Math.Abs(s.Top??0)>1000000 ||

@@ -29,7 +29,13 @@ public partial class MainWindow
     {
         if (privateMode) return;
         var window = Sheet(this,day.ToString("yyyy年M月d日",language),278,292);
-        if (cell != null) Near(window,cell);
+        if (cell != null)
+        {
+            var origin=cell.PointToScreen(new Point());
+            var screen=DisplayLayout.Best(displays,new Rect(origin,new Size(1,1)));
+            window.WindowStartupLocation=WindowStartupLocation.Manual;
+            Place(window,screen.Capture(origin.X,origin.Y,window.Width,window.Height));
+        }
         var originals = OnDay(day);
         var rows = new List<Draft>();
         var removed = new List<Draft>();

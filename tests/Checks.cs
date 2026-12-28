@@ -239,6 +239,7 @@ public partial class MainWindow
     {
         Check(!prefs.Online && !prefs.CheckUpdates && agenda.Tasks.Count==0,"startup settings and empty agenda");
         Check(!ShowActivated,"calendar opens without taking focus");
+        CheckDisplays();
         CheckDesktopLayer();
         Dispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);
         Check(tray?.Text=="MyCalender","tray tooltip");
@@ -307,6 +308,32 @@ public partial class MainWindow
         Check(Enumerable.Range(0,3).All(i=>holidays.Get(day.AddDays(i))?.IsOffDay==true),"January holiday");
         Check(!holidays.IsWorkday(day) && holidays.IsWorkday(new DateTime(2026,1,4)),"adjusted workday");
         Check(Controls<TextBlock>(cells[day]).Any(t=>t.Text=="休"),"holiday label");
+        void CheckHolidayRow(DateTime date,string marker)
+        {
+            UpdateLayout();
+            var cell=cells[date];
+            var labels=Controls<TextBlock>(cell).ToArray();
+            double Center(TextBlock t)=>t.TranslatePoint(new Point(0,t.ActualHeight/2),cell).Y;
+            Check(labels.Any(t=>t.Text==marker && t.ActualWidth>0) &&
+                labels.All(t=>Center(t)<26 && Math.Abs(Center(t)-Center(labels[0]))<2),
+                $"holiday stays beside the date {date:yyyy-MM-dd} view {prefs.View}");
+        }
+        CheckHolidayRow(day,"休");
+        CheckHolidayRow(day.AddDays(1),"休");
+        prefs.View=0;
+        Navigate(day);
+        CheckHolidayRow(day,"休");
+        var newYear=Controls<TextBlock>(cells[day]).Select(t=>t.Text).ToArray();
+        Check(newYear.Contains("1") && newYear.Contains("元旦") && !newYear.Contains("1月"),
+            "New Year keeps a plain day and festival name");
+        Navigate(new DateTime(2027,3,1));
+        Check(Controls<TextBlock>(cells[focus]).Any(t=>t.Text=="3月"),"subtle month cue on ordinary first day");
+        prefs.View=2;
+        Navigate(new DateTime(2026,1,4));
+        CheckHolidayRow(new DateTime(2026,1,4),"班");
+        prefs.View=1;
+        Navigate(day);
+        UpdateLayout();
         // Windows can cap the requested window size on smaller CI desktops.
         var originalSize=RenderSize;
         double width=cells[day].ActualWidth;
@@ -551,13 +578,15 @@ public partial class MainWindow
                     "two past weeks with Sunday start");
                 prefs.WeekdaysOnly=true;
                 Render();
-                Check(cells.Keys.Max()==new DateTime(2027,1,8) && Heading.Content.ToString()=="2026.12.07 – 2027.01.08",
+                Check(cells.Keys.Max()==new DateTime(2027,1,8) && Heading.Content.ToString()=="12月23日  星期三" &&
+                    Heading.ToolTip.ToString().StartsWith("2026.12.07 – 2027.01.08"),
                     "weekday-only range ends on Friday");
                 prefs.Sunday=prefs.WeekdaysOnly=false;
                 Step(1);
                 Step(1);
                 Check(cells.Keys.Min()==new DateTime(2026,12,21) && cells.Keys.Max()==new DateTime(2027,1,24)
-                    && Heading.Content.ToString()=="2026.12.21 – 2027.01.24","floating month header spans visible weeks");
+                    && Heading.Content.ToString()=="2027年1月" && Heading.ToolTip.ToString().StartsWith("2026.12.21 – 2027.01.24"),
+                    "floating month shows central month and retains exact range on hover");
                 Snapshot(this,"floating-month");
                 var saveVisible=Dispatcher.InvokeAsync(()=>{
                     var editor=OwnedWindows.Cast<Window>().Single(w=>w.IsVisible && w!=settings);
@@ -652,10 +681,14 @@ public partial class MainWindow
         NewNote();
         var first=agenda.Notes.Single().Id;
         var sticky=noteViews[first];
+        var work=UI.WorkArea(sticky.Sheet);
+        sticky.Sheet.Left=work.Right-sticky.Sheet.Width;
         sticky.Sheet.Width=282;
         sticky.Sheet.Height=208;
         sticky.Sheet.UpdateLayout();
         FinishMove(sticky.Sheet);
+        Check(DisplayLayout.Best(displays,Pixels(sticky.Sheet)).Work.Contains(Pixels(sticky.Sheet)),
+            "resizing a note at the right edge keeps it on screen");
         Check(SaveNote() && Storage.Parse<Agenda>(Storage.Items).Notes[0] is { Width:282, Height:208 },
             "note resize persisted after native move");
         Snapshot(sticky.Sheet,"empty-note");
@@ -668,6 +701,7 @@ public partial class MainWindow
         Check(Controls<CheckBox>(sticky.Body).First().IsEnabled,"typed row can be checked immediately");
         line.CaretIndex=line.Text.Length;
         Check(SaveNote() && Controls<TextBox>(sticky.Body).Single()==line && line.CaretIndex==4,"autosave keeps caret");
+        CheckDisplaySwitch(first,sticky.Sheet,line);
         sticky.Body.InsertLines("\r\n复习第二章\n周五交作业");
         sticky.Body.EndEdit();
         sticky.Sheet.UpdateLayout();
