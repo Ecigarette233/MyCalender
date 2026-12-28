@@ -12,18 +12,14 @@
    </Grid.RowDefinitions>
    <Grid x:Name="Bar" MouseLeftButtonDown="DragHeader" Margin="0,0,0,4"
          MouseEnter="Reveal" MouseLeave="Conceal">
-     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
      <StackPanel x:Name="LeftTools" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0" HorizontalAlignment="Left">
        <Button x:Name="MonthMode" Content="月视图" Click="ToMonth" Padding="7,5"/>
        <Button x:Name="WeekMode" Content="周视图" Click="ToWeek" Padding="7,5"/>
      </StackPanel>
-     <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-     <Button x:Name="PrevPage" Click="PrevClick" FontFamily="Segoe MDL2 Assets" Content="&#xE72B;" ToolTip="上一页  Page Up"/>
-     <Button x:Name="Heading" HorizontalContentAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center"
-             FontSize="14" Click="PickDate" ToolTip="选择日期 · Home 回到今天" Padding="10,4"/>
-     <Button x:Name="NextPage" Click="NextClick" FontFamily="Segoe MDL2 Assets" Content="&#xE72A;" ToolTip="下一页  Page Down"/>
-     </StackPanel>
-     <StackPanel Grid.Column="2" x:Name="RightTools" HorizontalAlignment="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0">
+     <Button Grid.Column="1" x:Name="Heading" HorizontalContentAlignment="Center" VerticalAlignment="Center"
+             FontSize="14" Click="HeadingClick" PreviewMouseLeftButtonDown="HeadingPress" Padding="3,4"/>
+     <StackPanel Grid.Column="2" x:Name="RightTools" HorizontalAlignment="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
        <StackPanel.Resources>
          <Style TargetType="Path">
            <Setter Property="Width" Value="16"/>
@@ -47,13 +43,20 @@
        <Button Click="PicturesClick" ToolTip="桌面图片" AutomationProperties.Name="桌面图片">
          <Path Data="M1,2 H15 V14 H1 Z M1,12 L5,8 L8,11 L12,7 L15,10 M4,5 H5"/>
        </Button>
+       <Button x:Name="PrevPage" Click="PrevClick" Margin="8,0,0,0" AutomationProperties.Name="上一页">
+         <Path Data="M7,2.5 L1.5,8 L7,13.5 M1.5,8 H14.5"/>
+       </Button>
+       <Button x:Name="NextPage" Click="NextClick" AutomationProperties.Name="下一页">
+         <Path Data="M9,2.5 L14.5,8 L9,13.5 M14.5,8 H1.5"/>
+       </Button>
        <Button x:Name="MenuButton" Click="ShowMenu" ToolTip="菜单与设置" AutomationProperties.Name="菜单与设置">
          <Path Data="M1,3 H15 M1,8 H15 M1,13 H15"/>
        </Button>
      </StackPanel>
    </Grid>
-   <Grid x:Name="Days" Grid.Row="1" ClipToBounds="True"/>
+   <Grid x:Name="Days" Grid.Row="1" MouseWheel="PageWheel" ClipToBounds="True"/>
    <Grid x:Name="Adjust" Grid.RowSpan="2" Visibility="Collapsed" Background="#01000000" MouseLeftButtonDown="DragHeader">
+     <TextBlock Text="调整桌面布局" FontSize="12" HorizontalAlignment="Left" Margin="{Binding Margin, ElementName=Bar}" Padding="14,11,0,0" VerticalAlignment="Top" IsHitTestVisible="False"/>
      <Rectangle Stroke="#BEE5F2" StrokeThickness="1" StrokeDashArray="4,3" Margin="1" IsHitTestVisible="False"/>
      <StackPanel Orientation="Horizontal" VerticalAlignment="Top" HorizontalAlignment="Right" Margin="0,4,8,0">
        <Button Width="60" Height="30" Padding="0" Click="AcceptBounds" ToolTip="保存位置和大小 · Enter" AutomationProperties.Name="保存">

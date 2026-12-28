@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 
 namespace MyCalender;
 
@@ -64,6 +65,55 @@ public partial class MainWindow
         ApplyDesktop([PrimaryScreen with { Id="during-adjustment" }]);
         Check(!originalBounds.HasValue && ResizeMode==ResizeMode.NoResize,"switch cancels unconfirmed adjustment");
         ApplyDesktop(actual);
+    }
+
+    private void CheckUnifiedLayout(Guid photoId)
+    {
+        var goal=new Goal(Guid.NewGuid(),today.AddDays(15),"测试",new CardStyle { Locked=true });
+        var previous=agenda;
+        Commit(agenda with { Goals=[goal] });
+        var card=goalViews[goal.Id];
+        var photo=noteViews[photoId].Sheet;
+        var note=noteViews.First(n=>n.Key!=photoId).Value.Sheet;
+        var windows=new[]{this,photo,note,card};
+        var bounds=windows.Select(Pixels).ToArray();
+        var modes=windows.Select(w=>w.ResizeMode).ToArray();
+        var contents=File.ReadAllBytes(Storage.Items);
+        AdjustBounds();
+        Check(adjustingCards.Count==goalViews.Count+noteViews.Count &&
+            windows.All(w=>w.ResizeMode==ResizeMode.CanResize),"layout includes locked goal, photo, notes and calendar");
+        Snapshot(this,"adjusting");
+        TestSnap(photo,card,v=>prefs.PictureSnap=v);
+        foreach(var w in windows)
+        {
+            w.Width=w.Width>500 ? w.Width-38 : w.Width+22;
+            w.UpdateLayout();
+            FinishMove(w);
+        }
+        Check(!notesDirty && File.ReadAllBytes(Storage.Items).SequenceEqual(contents),"dragging does not autosave a draft layout");
+        void Press(Window sheet,Key key) => sheet.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
+            PresentationSource.FromVisual(sheet),0,key) { RoutedEvent=Keyboard.PreviewKeyDownEvent });
+        Press(photo,Key.Escape);
+        Check(windows.Select(Pixels).SequenceEqual(bounds) && windows.Select(w=>w.ResizeMode).SequenceEqual(modes),
+            "cancel restores every placement and lock");
+        AdjustBounds();
+        card.Width+=17;
+        card.UpdateLayout();
+        var resized=Pixels(card);
+        Press(card,Key.Enter);
+        var saved=Storage.Parse<Settings>(Storage.Options).Layouts.First().Windows;
+        Check(resized!=bounds[3] && Pixels(card)==resized && card.ResizeMode==ResizeMode.NoResize &&
+            saved[goal.Id]==Capture(card) && saved[photoId]==Capture(photo) && File.ReadAllBytes(Storage.Items).SequenceEqual(contents),
+            "save layout for this desktop only, without modifying card data");
+        var screens=displays;
+        AdjustBounds();
+        card.Width+=32;
+        card.UpdateLayout();
+        ApplyDesktop([PrimaryScreen with { Id="switch-with-cards" }]);
+        ApplyDesktop(screens);
+        Check(adjustingCards.Count==0 && !originalBounds.HasValue && Pixels(card)==resized &&
+            card.ResizeMode==ResizeMode.NoResize,"display change discards draft card positions");
+        Commit(previous);
     }
 
     private void CheckDisplaySwitch(Guid id,Window note,TextBox editor)

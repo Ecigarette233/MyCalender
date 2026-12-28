@@ -65,6 +65,20 @@ internal static class Storage
             else JsonSerializer.Serialize(file,value,Json);
         },backup);
 
+    internal static string[] Backups(string path) => path==Items
+        ? [path+".bak",path+".bak.2",path+".bak.3"] : [path+".bak"];
+
+    private static System.Collections.Generic.IEnumerable<(string File,T Value)> ReadBackups<T>(string path)
+    {
+        foreach(string file in Backups(path).Where(File.Exists))
+        {
+            T value;
+            try { value=Parse<T>(file); }
+            catch(Exception e) when(e is JsonException or FormatException or FileNotFoundException) { continue; }
+            yield return (file,value);
+        }
+    }
+
     private static void Write(string path,Action<Stream> write,bool backup)
     {
         string temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
@@ -75,7 +89,16 @@ internal static class Storage
                 write(file);
                 file.Flush(true);
             }
-            if (File.Exists(path)) File.Replace(temp,path,backup ? path+".bak" : null);
+            if (File.Exists(path))
+            {
+                if(backup && path==Items && File.Exists(path+".bak"))
+                {
+                    var files=Backups(path);
+                    if(File.Exists(files[1])) File.Replace(files[0],files[1],files[2]);
+                    else File.Move(files[0],files[1]);
+                }
+                File.Replace(temp,path,backup ? path+".bak" : null);
+            }
             else
             {
                 if (backup && !File.Exists(path+".bak")) File.Copy(temp,path+".bak");
@@ -98,8 +121,11 @@ internal static class Storage
         Directory.CreateDirectory(folder);
         if (Directory.EnumerateFileSystemEntries(folder).Any())
             throw new IOException("请选择空文件夹，以免覆盖其他数据。");
-        foreach(string id in NoteImages.Ids(agenda).Concat(undo.SelectMany(NoteImages.Ids)).Distinct())
+        var backups=ReadBackups<Agenda>(Items).ToArray();
+        var savedImages=backups.SelectMany(entry=>NoteImages.Ids(entry.Value));
+        foreach(string id in NoteImages.Ids(agenda).Concat(undo.SelectMany(NoteImages.Ids)).Concat(savedImages).Distinct())
             File.Copy(NoteImages.PathFor(id),Path.Combine(folder,NoteImages.Name(id)));
+        foreach(var (file,_) in backups) File.Copy(file,Path.Combine(folder,Path.GetFileName(file)));
         Save(Path.Combine(folder,"tasks.json"),agenda);
         Save(Path.Combine(folder,"settings.json"),settings);
         foreach (string path in Directory.EnumerateFiles(Folder,"holidays-????.json"))
@@ -112,17 +138,18 @@ internal static class Storage
     public static T Load<T>(string path, T initial)
     {
         Directory.CreateDirectory(Folder);
-        if (!File.Exists(path) && !File.Exists(path + ".bak")) return initial;
+        if (!File.Exists(path) && !Backups(path).Any(File.Exists)) return initial;
         try { return Parse<T>(path); }
         catch (Exception error) when (error is JsonException or FileNotFoundException or FormatException)
         {
-            if (!File.Exists(path + ".bak"))
-                throw new InvalidDataException($"{Path.GetFileName(path)} 无法读取，未找到备份。原文件已保留。");
-            var backup = Parse<T>(path + ".bak");
-            if (File.Exists(path)) File.Move(path, path + ".broken-" + Guid.NewGuid().ToString("N"));
-            File.Copy(path + ".bak", path);
-            Recovery += Path.GetFileName(path) + " 已从备份恢复。\n";
-            return backup;
+            foreach(var (file,backup) in ReadBackups<T>(path))
+            {
+                if(File.Exists(path)) File.Move(path,path+".broken-"+Guid.NewGuid().ToString("N"));
+                File.Copy(file,path);
+                Recovery+=Path.GetFileName(path)+" 已从 "+Path.GetFileName(file)+" 恢复。\n";
+                return backup;
+            }
+            throw new InvalidDataException($"{Path.GetFileName(path)} 无法读取，未找到可用备份。原文件已保留。");
         }
     }
 

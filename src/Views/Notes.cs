@@ -126,7 +126,6 @@ public partial class MainWindow
         var id=note.Id;
         Action? layoutChanged=null;
         var sheet=Widget(note.Photo ? "桌面图片" : "便签",StickyNote.MinWidth,StickyNote.MinHeight,
-            ()=>noteViews.Values.Select(v=>v.Sheet),
             ()=>noteViews[id].Body.Photo ? prefs.PictureSnap : prefs.NoteSnap,w=>{
                 var saved=Capture(w) with { Width=w.Width,Height=w.Height };
                 Place(w,saved);
@@ -222,6 +221,7 @@ public partial class MainWindow
             sheet.DragMove();
         };
         scroll.PreviewMouseLeftButtonDown+=(_,e)=>{
+            if(e.OriginalSource is Image) return;
             var point=e.GetPosition(body);
             if(point.Y<body.ActualHeight || point.X>=body.ActualWidth) return;
             body.EndEdit();
@@ -239,6 +239,7 @@ public partial class MainWindow
         {
             if(closing || updatingNotes) return;
             e.Cancel=true;
+            if(originalBounds.HasValue) return;
             Dispatcher.InvokeAsync(()=>ChangeNote(id,n=>n with { Hidden=true }));
         };
         return new NoteView(sheet,body,pin,Layout);
@@ -272,7 +273,7 @@ public partial class MainWindow
 
     private void UpdateNotes()
     {
-        if(closing || !IsLoaded || updatingNotes) return;
+        if(closing || originalBounds.HasValue || !IsLoaded || updatingNotes) return;
         updatingNotes=true;
         try
         {

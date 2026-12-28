@@ -84,15 +84,16 @@ public partial class MainWindow
         else tasks[index]=Skip(task,day);
     }
 
-    private void Move(Todo task, DateTime from, DateTime to, Todo? before)
+    private void Move(Todo task, DateTime from, DateTime to, Todo? before,bool copy=false)
     {
-        if (task == before) return;
+        if (task == before && !copy) return;
         var list = agenda.Tasks.ToList();
         int index = list.IndexOf(task);
         if (index < 0) return;
         var moved = task with { Date=to };
         if (from == to) moved = task;
-        if (task.Repeat != Repeat.None && from != to)
+        if(copy) moved=task.Single(from,to) with { Done=false };
+        else if (task.Repeat != Repeat.None && from != to)
         {
             list[index]=Skip(task,from);
             moved=task.Single(from,to);

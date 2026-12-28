@@ -168,7 +168,7 @@ namespace MyCalenderSetup
             RemoveEmpty(holidays);
             if (confirmedData!=null)
             {
-                var owned=new Regex(@"\A(?:(?:tasks|settings)\.json(?:\.bak|\.broken-[a-f0-9]{32}|\.[a-f0-9]{32}\.tmp)?|holidays-[0-9]{4}\.json(?:\.tmp)?|note-image-[a-f0-9]{64}\.bin)\z");
+                var owned=new Regex(@"\A(?:(?:tasks|settings)\.json(?:\.bak|\.broken-[a-f0-9]{32}|\.[a-f0-9]{32}\.tmp)?|tasks\.json\.bak\.[23]|holidays-[0-9]{4}\.json(?:\.tmp)?|note-image-[a-f0-9]{64}\.bin)\z");
                 foreach (var file in new DirectoryInfo(confirmedData).GetFiles())
                 {
                     if (!owned.IsMatch(file.Name) || (file.Attributes & FileAttributes.ReparsePoint)!=0) continue;

@@ -81,7 +81,7 @@ internal static class UI
         close.Padding = new Thickness(7,2,7,2);
         DockPanel.SetDock(close,Dock.Right);
         header.Children.Add(close);
-        header.Children.Add(Label(text,14));
+        header.Children.Add(Label(text,14,window.Foreground));
         return frame;
     }
 

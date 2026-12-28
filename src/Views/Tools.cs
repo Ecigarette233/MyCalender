@@ -32,7 +32,10 @@ public partial class MainWindow
         Command("\uE7A7","撤销",Undo,history.Count>0,"Ctrl+Z");
         Command("\uE7A6","重做",Redo,future.Count>0,"Ctrl+Y");
         menu.Items.Add(new Separator());
-        Command("\uE7C2","调整位置和大小",AdjustBounds);
+        Command("\uE7C2","调整桌面布局",AdjustBounds);
+        if(prefs.ShowDone && !privateMode)
+            Command("\uE71C",hideCompleted ? "恢复显示已完成任务" : "暂时隐藏已完成任务",
+                ()=>{hideCompleted=!hideCompleted;Render();});
         Command(privateMode ? "\uE890" : "\uED1A",privateMode ? "显示日历内容" : "隐藏日历内容",
             ()=>{if(!SaveNote())return;privateMode=!privateMode;ApplySettings();});
         menu.Items.Add(new Separator());

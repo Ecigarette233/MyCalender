@@ -161,7 +161,7 @@ internal static class InstallerCheck
         catch(IOException) { }
         string export=Path.Combine(data,"MyCalender-20261218.json");
         File.WriteAllText(export,sample);
-        File.WriteAllText(tasks+".bak",sample);
+        foreach(string suffix in new[]{".bak",".bak.2",".bak.3"}) File.WriteAllText(tasks+suffix,sample);
         File.WriteAllText(settings,"{}");
         try { remove(clean,desktop,data); throw new Exception("Unrecognized settings accepted"); }
         catch(IOException) { }

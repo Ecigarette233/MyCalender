@@ -2,6 +2,15 @@
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" ShutdownMode="OnMainWindowClose">
  <Application.Resources>
    <SolidColorBrush x:Key="Accent" Color="#57C9FC"/>
+   <SolidColorBrush x:Key="ButtonInk" Color="White"/>
+   <SolidColorBrush x:Key="ButtonHover" Color="#27FFFFFF"/>
+   <SolidColorBrush x:Key="ButtonDown" Color="#44000000"/>
+   <SolidColorBrush x:Key="TextInputFill" Color="#2C2D31"/>
+   <SolidColorBrush x:Key="FieldInk" Color="#E6E7EB"/>
+   <SolidColorBrush x:Key="FieldFill" Color="#303136"/>
+   <SolidColorBrush x:Key="FieldBorder" Color="#45464D"/>
+   <SolidColorBrush x:Key="FieldHover" Color="#414349"/>
+   <SolidColorBrush x:Key="ScrollThumb" Color="#666A74"/>
    <DataTemplate x:Key="SearchRow">
      <Button HorizontalContentAlignment="Left" ToolTip="{Binding Title}">
        <DockPanel>
@@ -22,7 +31,7 @@
                  <Track.Thumb>
                    <Thumb>
                      <Thumb.Template>
-                       <ControlTemplate TargetType="Thumb"><Border Background="#666A74"/></ControlTemplate>
+                       <ControlTemplate TargetType="Thumb"><Border Background="{DynamicResource ScrollThumb}"/></ControlTemplate>
                      </Thumb.Template>
                    </Thumb>
                  </Track.Thumb>
@@ -69,7 +78,7 @@
              </DockPanel>
            </Border>
            <ControlTemplate.Triggers>
-             <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="surface" Property="Background" Value="#414349"/></Trigger>
+             <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="surface" Property="Background" Value="{DynamicResource FieldHover}"/></Trigger>
              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="surface" Property="Opacity" Value=".4"/></Trigger>
            </ControlTemplate.Triggers>
          </ControlTemplate>
@@ -95,8 +104,8 @@
                  </DockPanel>
                </Border>
                <ControlTemplate.Triggers>
-                 <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="row" Property="Background" Value="#414349"/></Trigger>
-                 <Trigger Property="IsSubmenuOpen" Value="True"><Setter TargetName="row" Property="Background" Value="#414349"/></Trigger>
+                 <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="row" Property="Background" Value="{DynamicResource FieldHover}"/></Trigger>
+                 <Trigger Property="IsSubmenuOpen" Value="True"><Setter TargetName="row" Property="Background" Value="{DynamicResource FieldHover}"/></Trigger>
                </ControlTemplate.Triggers>
              </ControlTemplate>
            </Setter.Value>
@@ -116,13 +125,13 @@
          <ControlTemplate TargetType="CheckBox">
            <StackPanel Orientation="Horizontal" Background="Transparent">
              <ContentPresenter VerticalAlignment="Center" Margin="0,0,8,0"/>
-             <Border x:Name="Track" Background="#575B66" Width="32" Height="16" Padding="3">
+             <Border x:Name="Track" Background="#9CAAB6" Width="32" Height="16" Padding="3">
                <Border x:Name="Thumb" Background="White" HorizontalAlignment="Left" Width="10"/>
              </Border>
            </StackPanel>
            <ControlTemplate.Triggers>
              <Trigger Property="IsChecked" Value="True">
-               <Setter TargetName="Track" Property="Background" Value="#189FDB"/>
+               <Setter TargetName="Track" Property="Background" Value="{DynamicResource Accent}"/>
                <Setter TargetName="Thumb" Property="HorizontalAlignment" Value="Right"/>
              </Trigger>
            </ControlTemplate.Triggers>
@@ -131,7 +140,7 @@
      </Setter>
    </Style>
    <Style TargetType="ComboBox">
-     <Setter Property="Foreground" Value="#E6E7EB"/>
+     <Setter Property="Foreground" Value="{DynamicResource FieldInk}"/>
      <Setter Property="FontSize" Value="13"/>
      <Setter Property="MaxDropDownHeight" Value="235"/>
      <Setter Property="ItemContainerStyle">
@@ -142,8 +151,8 @@
                <ControlTemplate TargetType="ComboBoxItem">
                  <Border x:Name="row" Background="Transparent" Padding="8,4"><ContentPresenter/></Border>
                  <ControlTemplate.Triggers>
-                   <Trigger Property="IsSelected" Value="True"><Setter Property="Foreground" Value="{StaticResource Accent}"/></Trigger>
-                   <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="row" Property="Background" Value="#44464D"/></Trigger>
+                   <Trigger Property="IsSelected" Value="True"><Setter Property="Foreground" Value="{DynamicResource Accent}"/></Trigger>
+                   <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="row" Property="Background" Value="{DynamicResource FieldHover}"/></Trigger>
                  </ControlTemplate.Triggers>
                </ControlTemplate>
              </Setter.Value>
@@ -158,18 +167,18 @@
              <ToggleButton Focusable="False" ClickMode="Press" IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
                <ToggleButton.Template>
                  <ControlTemplate TargetType="ToggleButton">
-                   <Border x:Name="box" Background="#303136" BorderBrush="#45464D" BorderThickness="1">
-                     <Path HorizontalAlignment="Right" VerticalAlignment="Center" Margin="9" Stroke="#C1C5CD" Data="M0 0 L4 4 8 0"/>
+                   <Border x:Name="box" Background="{DynamicResource FieldFill}" BorderBrush="{DynamicResource FieldBorder}" BorderThickness="1">
+                     <Path HorizontalAlignment="Right" VerticalAlignment="Center" Margin="9" Stroke="{DynamicResource FieldInk}" Opacity=".75" Data="M0 0 L4 4 8 0"/>
                    </Border>
                    <ControlTemplate.Triggers>
-                     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="box" Property="Background" Value="#3B3D43"/></Trigger>
+                     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="box" Property="Background" Value="{DynamicResource FieldHover}"/></Trigger>
                    </ControlTemplate.Triggers>
                  </ControlTemplate>
                </ToggleButton.Template>
              </ToggleButton>
              <ContentPresenter Content="{TemplateBinding SelectionBoxItem}" Margin="9,4,26,4" IsHitTestVisible="False" VerticalAlignment="Center"/>
              <Popup x:Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False">
-               <Border Background="#303136" BorderBrush="#53555A" BorderThickness="1" MinWidth="{TemplateBinding ActualWidth}" MaxHeight="{TemplateBinding MaxDropDownHeight}">
+               <Border Background="{DynamicResource FieldFill}" BorderBrush="{DynamicResource FieldBorder}" BorderThickness="1" MinWidth="{TemplateBinding ActualWidth}" MaxHeight="{TemplateBinding MaxDropDownHeight}">
                  <ScrollViewer VerticalScrollBarVisibility="Auto"><ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/></ScrollViewer>
                </Border>
              </Popup>
@@ -180,7 +189,7 @@
    </Style>
    <Style TargetType="Button">
      <Setter Property="BorderThickness" Value="0"/>
-     <Setter Property="Foreground" Value="White"/>
+     <Setter Property="Foreground" Value="{DynamicResource ButtonInk}"/>
      <Setter Property="Background" Value="#01FFFFFF"/>
      <Setter Property="Padding" Value="12,7"/>
      <Setter Property="Cursor" Value="Hand"/>
@@ -197,10 +206,10 @@
            </Border>
            <ControlTemplate.Triggers>
              <Trigger Property="IsMouseOver" Value="True">
-               <Setter TargetName="hover" Property="Background" Value="#27FFFFFF"/>
+               <Setter TargetName="hover" Property="Background" Value="{DynamicResource ButtonHover}"/>
              </Trigger>
              <Trigger Property="IsPressed" Value="True">
-               <Setter TargetName="hover" Property="Background" Value="#44000000"/>
+               <Setter TargetName="hover" Property="Background" Value="{DynamicResource ButtonDown}"/>
              </Trigger>
              <Trigger Property="IsEnabled" Value="False">
                <Setter TargetName="hover" Property="Opacity" Value=".4"/>
@@ -235,10 +244,10 @@
    </Style>
    <Style TargetType="TextBox">
      <Setter Property="Padding" Value="7,5"/>
-     <Setter Property="Background" Value="#2C2D31"/>
+     <Setter Property="Background" Value="{DynamicResource TextInputFill}"/>
      <Setter Property="BorderBrush" Value="#494B52"/>
-     <Setter Property="Foreground" Value="White"/>
-     <Setter Property="CaretBrush" Value="White"/>
+     <Setter Property="Foreground" Value="{DynamicResource ButtonInk}"/>
+     <Setter Property="CaretBrush" Value="{DynamicResource ButtonInk}"/>
    </Style>
  </Application.Resources>
 </Application>

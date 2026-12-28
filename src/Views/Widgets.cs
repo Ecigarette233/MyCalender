@@ -31,8 +31,8 @@ public partial class MainWindow
         menu.IsOpen=true;
     }
 
-    private Window Widget(string title,double minWidth,double minHeight,Func<IEnumerable<Window>> neighbors,
-        Func<bool> snap,Action<Window> moved,int snapGap=8)
+    private Window Widget(string title,double minWidth,double minHeight,
+        Func<bool> snap,Action<Window> moved)
     {
         var sheet=Sheet(this,title,minWidth,minHeight);
         sheet.MinWidth=minWidth;
@@ -41,9 +41,9 @@ public partial class MainWindow
         sheet.ShowActivated=false;
         sheet.BorderThickness=new Thickness(0);
         sheet.DpiChanged+=(_,_)=>QueueDesktop();
-        sheet.SourceInitialized+=(_,_)=>WidgetEdges(sheet,neighbors,snap,()=>{
-            if(!closing && sheet.IsVisible && SameDesktop()) moved(sheet);
-        },snapGap);
+        sheet.SourceInitialized+=(_,_)=>WidgetEdges(sheet,snap,()=>{
+            if(!closing && !originalBounds.HasValue && sheet.IsVisible && SameDesktop()) moved(sheet);
+        });
         return sheet;
     }
 

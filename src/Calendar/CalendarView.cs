@@ -16,7 +16,7 @@ public partial class MainWindow
     private readonly Dictionary<DateTime,Border> cells = [];
     private readonly Dictionary<int,SolidColorBrush> inks = [];
     private readonly CultureInfo language = CultureInfo.GetCultureInfo("zh-CN");
-    private bool privateMode;
+    private bool privateMode,hideCompleted;
     private SolidColorBrush glass = Paint("#16212C",.39);
     private SolidColorBrush foreground = Brushes.White;
     private DateTime visibleStart,visibleEnd;
@@ -32,7 +32,6 @@ public partial class MainWindow
         bool teaching=prefs.TeachingWeeks && prefs.Semester!=null;
         bool showWeek = (prefs.WeekNumbers || teaching) && prefs.View != 3;
         int offset = showWeek ? 1 : 0;
-        UpdateHeader();
         glass = new SolidColorBrush((Color)ColorConverter.ConvertFromString(prefs.Background)) { Opacity=Math.Max(.004,prefs.Shade/100.0) };
         foreground = Paint(prefs.Text);
         inks.Clear();
@@ -49,16 +48,17 @@ public partial class MainWindow
         // A fractional header offset can round alternating grid gaps to zero and two pixels.
         GridLength Snapped(double value) => new(Math.Round(value/hairline)*hairline);
         Days.RowDefinitions.Add(new RowDefinition { Height = Snapped(25) });
-        if (showWeek)
-        {
-            Days.ColumnDefinitions.Add(new ColumnDefinition { Width = Snapped(teaching ? 40 : 32) });
-            Add(Days,Caption("周次",11,0,0),0);
-        }
+        var weekWidth=Snapped(showWeek ? (teaching ? 40 : 32) : 0);
+        if (showWeek) Days.ColumnDefinitions.Add(new ColumnDefinition { Width=weekWidth });
+        Bar.Margin=new Thickness(weekWidth.Value+CellMargin(offset,0).Left,0,0,4);
+        UpdateHeader();
         for (int c=0;c<columns;c++) Days.ColumnDefinitions.Add(new ColumnDefinition());
         for (int c=0;c<columns;c++)
         {
             var name = layout[0,c].ToString(columns > 7 ? "ddd" : "dddd",language);
-            Add(Days, Caption(name,12,c+offset,0), c+offset);
+            var caption=Caption(name,12,c+offset,0);
+            if(layout[0,c].DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) caption.Child.Opacity=.78;
+            Add(Days,caption,c+offset);
         }
         for (int r=0;r<rows;r++)
         {
@@ -106,11 +106,11 @@ public partial class MainWindow
 
     private void UpdateHeader()
     {
-        bool compact=ActualWidth<590;
+        double available=ActualWidth-Bar.Margin.Left;
+        bool compact=available<590;
         bool full=prefs.View==1;
         Heading.FontSize=compact ? 12 : 14;
-        Heading.Width=compact ? 114 : 182;
-        Heading.Padding=new Thickness(3,4,3,4);
+        Heading.Width=compact ? 92 : 182;
         if(prefs.View==0)
         {
             string endFormat=visibleStart.Year==visibleEnd.Year ? "MM.dd" : "yyyy.MM.dd";
@@ -119,13 +119,13 @@ public partial class MainWindow
             Heading.Content=focus==today && today>=visibleStart && today<=visibleEnd
                 ? today.ToString(compact ? "M月d日 ddd" : "M月d日  dddd",language)
                 : middle.ToString("yyyy年M月",language);
-            Heading.ToolTip=range+" · 选择日期 · Home 回到今天";
+            Heading.ToolTip=range+" · 单击选择日期 · 双击回到今天";
         }
         else
         {
             Heading.Content=full && (focus.Year!=today.Year || focus.Month!=today.Month)
                 ? focus.ToString("yyyy年M月",language) : (full ? today : focus).ToString(compact ? "M月d日 ddd" : "yyyy年M月d日  dddd",language);
-            Heading.ToolTip="选择日期 · Home 回到今天";
+            Heading.ToolTip="单击选择日期 · 双击回到今天";
         }
         PrevPage.ToolTip=prefs.View switch { 1=>"上个月  Page Up",3=>"前一天  Page Up",_=>"上一周  Page Up" };
         NextPage.ToolTip=prefs.View switch { 1=>"下个月  Page Down",3=>"后一天  Page Down",_=>"下一周  Page Down" };
@@ -138,9 +138,11 @@ public partial class MainWindow
             mode.FontWeight=active ? FontWeights.SemiBold : FontWeights.Normal;
             mode.BorderThickness=new Thickness(0,0,0,active ? 1 : 0);
         }
-        foreach(var tool in RightTools.Children.OfType<Button>().Concat(new[]{PrevPage,NextPage}))
+        double room=(available-Heading.Width)/2-RightTools.Margin.Right-PrevPage.Margin.Left;
+        double toolWidth=Clamp(Math.Floor(room/hairline/RightTools.Children.Count)*hairline,20,compact ? 24 : 32);
+        foreach(Button tool in RightTools.Children)
         {
-            tool.Width=compact ? 24 : 32;
+            tool.Width=toolWidth;
             tool.Height=30;
             tool.Padding=new Thickness(0);
             tool.HorizontalContentAlignment=HorizontalAlignment.Center;
@@ -157,9 +159,9 @@ public partial class MainWindow
         agenda.Tints.TryGetValue(date,out var tint) ? Paint(tint,.65) : glass;
 
     private IEnumerable<Button> ControlsInBar() =>
-        LeftTools.Children.OfType<Button>().Concat(RightTools.Children.OfType<Button>()).Concat(new[]{PrevPage,Heading,NextPage});
+        LeftTools.Children.OfType<Button>().Append(Heading).Concat(RightTools.Children.OfType<Button>());
 
-    private double hairline;
+    private double hairline=1;
     private Thickness CellMargin(int column, int row) =>
         new(column == 0 ? 0 : prefs.Gap*hairline, row == 0 ? 0 : row == 1 ? 4 : prefs.Gap*hairline, 0, 0);
 
@@ -200,14 +202,14 @@ public partial class MainWindow
         {
             if (dragged == null) return;
             Outline(Accent);
-            e.Effects = DragDropEffects.Move;
+            e.Effects = e.KeyStates.HasFlag(DragDropKeyStates.ControlKey) ? DragDropEffects.Copy : DragDropEffects.Move;
             e.Handled = true;
         };
         cell.DragLeave += (_,_) => Outline(normal);
         cell.PreviewDrop += (_,_) => Outline(normal);
         cell.Drop += (_,e) =>
         {
-            if (dragged != null) Move(dragged,dragDate,date,null);
+            if (dragged != null) Move(dragged,dragDate,date,null,e.KeyStates.HasFlag(DragDropKeyStates.ControlKey));
             e.Handled = true;
         };
         return cell;
@@ -253,7 +255,7 @@ public partial class MainWindow
         header.VerticalAlignment=VerticalAlignment.Top;
         cell.Child=header;
         if (privateMode) return;
-        var tasks = OnDay(day).Where(t=>prefs.ShowDone || !t.Finished(day));
+        var tasks = OnDay(day).Where(t=>(prefs.ShowDone && !hideCompleted) || !t.Finished(day));
         if (prefs.Sink) tasks = tasks.OrderBy(t=>t.Finished(day));
         StackPanel? list=null;
         foreach (var task in tasks)
@@ -269,8 +271,10 @@ public partial class MainWindow
         header.Margin=new Thickness(0,0,0,2);
         Add(body,header,0);
         // A focusable ScrollViewer consumes clicks in the space below the last task.
-        Add(body,new ScrollViewer { Content=list, Focusable=false, HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,
-            VerticalScrollBarVisibility=ScrollBarVisibility.Auto },0,1);
+        var scroll=new ScrollViewer { Content=list, Focusable=false, HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility=ScrollBarVisibility.Auto };
+        scroll.PreviewMouseWheel+=(_,e)=>{if(scroll.ScrollableHeight<=0) PageWheel(scroll,e);};
+        Add(body,scroll,0,1);
     }
 
     private string Prefix(int index) => prefs.Bullet switch { 1 => index+". ", 2 => "•  ", _ => "" };
@@ -313,14 +317,14 @@ public partial class MainWindow
             row.ReleaseMouseCapture();
             dragged = task;
             dragDate = day;
-            try { DragDrop.DoDragDrop(row,new DataObject("MyCalender.Task",task.Id.ToString()),DragDropEffects.Move); }
+            try { DragDrop.DoDragDrop(row,new DataObject("MyCalender.Task",task.Id.ToString()),DragDropEffects.Move | DragDropEffects.Copy); }
             finally { dragged = null; }
         };
         row.Drop += (_,e) =>
         {
             if (dragged == null) return;
             e.Handled = true;
-            Move(dragged,dragDate,day,task);
+            Move(dragged,dragDate,day,task,e.KeyStates.HasFlag(DragDropKeyStates.ControlKey));
         };
         return row;
     }

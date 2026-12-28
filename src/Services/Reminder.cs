@@ -57,7 +57,7 @@ public partial class MainWindow
         if (closing) return;
         var now=DateTime.Now;
         var next=now.Date.AddDays(1);
-        if (prefs.Reminders)
+        if (prefs.Reminders && !privateMode)
             foreach (var (when,_) in Upcoming())
                 if (when>now && when<next) next=when;
         clock.Interval=next-now+TimeSpan.FromMilliseconds(150);

@@ -119,7 +119,7 @@ public partial class MainWindow
     private void PictureInput(Window window,Guid? id=null,NoteList? body=null)
     {
         window.AllowDrop=true;
-        bool Enabled() => !privateMode && !closing && (id.HasValue || !originalBounds.HasValue);
+        bool Enabled() => !privateMode && !closing && !originalBounds.HasValue;
         window.PreviewKeyDown+=(_,e)=>{
             if(Enabled() && e.Key==Key.V && Keyboard.Modifiers==ModifierKeys.Control && !e.IsRepeat)
                 e.Handled=PastePicture(window,id);

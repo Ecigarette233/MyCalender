@@ -13,17 +13,41 @@ public partial class MainWindow
 {
     private enum SettingsPage { Calendar, Cells, Notes, Goals, Pictures, General, About }
     private Action<SettingsPage>? showSettings;
+    private Window? settingsWindow;
 
     private void Preferences(SettingsPage page = SettingsPage.Calendar)
     {
+        if(originalBounds.HasValue) return;
         if(showSettings!=null) { showSettings(page); return; }
         var window = Sheet(this,"MyCalender 设置",782,610);
+        var ink=Paint("#1B2C38");
+        var muted=Paint("#556979");
+        var accent=Paint("#00776F");
+        var tint=Paint("#DDF2EF");
+        var surface=Brushes.White;
+        var rule=Paint("#E4EBEF");
+        window.Background=Paint("#F3F6F8");
+        window.Foreground=ink;
+        window.BorderBrush=Paint("#BFCBD3");
+        var theme=window.Resources;
+        theme["Accent"]=theme["ButtonInk"]=accent;
+        theme["ButtonHover"]=Paint("#10007670");
+        theme["ButtonDown"]=Paint("#21007670");
+        theme["TextInputFill"]=theme["FieldFill"]=surface;
+        theme["FieldInk"]=ink;
+        theme["FieldHover"]=tint;
+        theme["FieldBorder"]=Paint("#CED9E0");
+        theme["ScrollThumb"]=Paint("#BDCCD4");
+        theme[SystemParameters.VerticalScrollBarWidthKey]=10.0;
+        TextBlock Label(string text,double size=13,Brush? brush=null) => UI.Label(text,size,brush ?? ink);
+
         var frame = Frame(window,window.Title);
         var sidebar = new DockPanel { Width=146, Margin=new Thickness(0,0,20,0) };
         var nav = new StackPanel();
         frame.Children.Add(sidebar);
-        var content=new DockPanel();
-        frame.Children.Add(content);
+        var content=new DockPanel { Background=surface,LastChildFill=true };
+        frame.Children.Add(new Border { Child=content,Background=surface,Padding=new Thickness(20,14,6,10),
+            BorderBrush=rule,BorderThickness=new Thickness(1) });
         var heading=Label("",21);
         heading.FontWeight=FontWeights.SemiBold;
         DockPanel.SetDock(heading,Dock.Top);
@@ -31,7 +55,7 @@ public partial class MainWindow
         var subnav=new StackPanel { Orientation=Orientation.Horizontal, Margin=new Thickness(0,8,0,0) };
         DockPanel.SetDock(subnav,Dock.Top);
         content.Children.Add(subnav);
-        var body = new StackPanel();
+        var body = new StackPanel { Margin=new Thickness(0,0,12,0) };
         var scroll = new ScrollViewer { Content=body, VerticalScrollBarVisibility=ScrollBarVisibility.Auto };
         content.Children.Add(scroll);
         var pages=new System.Collections.Generic.Dictionary<SettingsPage,Button>();
@@ -56,34 +80,35 @@ public partial class MainWindow
             DelaySettings();
         }
 
-        DockPanel Line(string name, FrameworkElement control)
+        Border Line(string name, FrameworkElement control)
         {
             if (control is not Button { Content: string })
                 System.Windows.Automation.AutomationProperties.SetName(control,name);
-            var line = new DockPanel { Margin=new Thickness(0,0,0,1), Background=UI.Panel, MinHeight=43 };
+            var line = new DockPanel { Background=surface, MinHeight=41 };
             control.VerticalAlignment=VerticalAlignment.Center;
-            control.Margin=new Thickness(8,4,12,4);
+            control.Margin=new Thickness(8,4,6,4);
             DockPanel.SetDock(control,Dock.Right);
             line.Children.Add(control);
             var label=Label(name);
-            label.Margin=new Thickness(12,0,0,0);
+            label.Margin=new Thickness(6,0,0,0);
             line.Children.Add(label);
-            body.Children.Add(line);
-            return line;
+            var row=new Border { Child=line,BorderBrush=rule,BorderThickness=new Thickness(0,0,0,1) };
+            body.Children.Add(row);
+            return row;
         }
 
         void Section(string title)
         {
-            body.Children.Add(new Border {
-                Margin=new Thickness(0,12,0,1), Padding=new Thickness(11,7,0,7), Background=UI.Panel,
-                BorderThickness=new Thickness(2,0,0,0), BorderBrush=Accent, Child=Label(title,13)
-            });
+            var section=Label(title,14);
+            section.FontWeight=FontWeights.SemiBold;
+            section.Margin=new Thickness(0,body.Children.Count==0 ? 16 : 20,0,6);
+            body.Children.Add(section);
         }
 
         void Flag(string name, bool value, Action<bool> change)
         {
             var check = new CheckBox { IsChecked=value, Style=(Style)window.FindResource("Switch"),
-                Foreground=Muted, Content=value ? "开" : "关" };
+                Foreground=muted, Content=value ? "开" : "关" };
             check.Click+=(_,_) =>
             {
                 bool enabled=check.IsChecked==true;
@@ -103,15 +128,14 @@ public partial class MainWindow
 
         void Previews(string[] labels,int selected,Action<int> select,int offset=0)
         {
-            var choices = new UniformGrid { Rows=1, Background=UI.Panel, Margin=new Thickness(0,0,0,1) };
+            var choices = new UniformGrid { Rows=1, Background=surface, Margin=new Thickness(0,0,0,1) };
             for(int i=0;i<labels.Length;i++)
             {
                 int index=i+offset;
                 var button=Button(labels[i],()=>{select(index);Apply();Open(page);});
-                var content=new StackPanel();
-                var ink=index==selected ? Accent : Muted;
-                var tile=new Border { Width=68,Height=48,Background=Paint("#36383F"),BorderThickness=new Thickness(1),
-                    BorderBrush=index==selected ? Accent : Brushes.Transparent,Padding=new Thickness(6) };
+                var content=new StackPanel { Orientation=page==SettingsPage.Calendar ? Orientation.Horizontal : Orientation.Vertical };
+                var iconInk=index==selected ? accent : Paint("#798E9F");
+                var tile=new Border { Width=58,Height=40,Background=Brushes.Transparent,Padding=new Thickness(1) };
                 if(page==SettingsPage.Calendar)
                 {
                     int rows=index<2 ? 4 : 1;
@@ -119,7 +143,7 @@ public partial class MainWindow
                     for(int j=0;j<rows*5;j++)
                     {
                         bool dim=index switch { 0=>j<5 || j>=15, 1=>j<2 || j>17, 3=>j==0 || j==4, _=>false };
-                        grid.Children.Add(new Border { Background=ink,Margin=new Thickness(1),Opacity=dim ? .18 : .8 });
+                        grid.Children.Add(new Border { Background=iconInk,Margin=new Thickness(1),Opacity=dim ? .18 : .8 });
                     }
                     tile.Child=grid;
                 }
@@ -129,27 +153,34 @@ public partial class MainWindow
                     for(int j=1;j<=3;j++)
                     {
                         var line=new DockPanel();
-                        if(i>0) line.Children.Add(Label(i==1 ? j+"  " : "•  ",9,ink));
-                        line.Children.Add(new Border { Height=3,Background=ink,Margin=new Thickness(0,0,j==3 ? 12 : 0,0) });
+                        if(i>0) line.Children.Add(Label(i==1 ? j+"  " : "•  ",9,iconInk));
+                        line.Children.Add(new Border { Height=3,Background=iconInk,Margin=new Thickness(0,0,j==3 ? 12 : 0,0) });
                         lines.Children.Add(line);
                     }
                     tile.Child=lines;
                 }
                 content.Children.Add(tile);
-                var title=Label(labels[i],12,ink);
-                title.HorizontalAlignment=HorizontalAlignment.Center;
-                title.Margin=new Thickness(0,7,0,0);
-                content.Children.Add(title);
+                var description=new StackPanel { VerticalAlignment=VerticalAlignment.Center,
+                    Margin=page==SettingsPage.Calendar ? new Thickness(14,0,0,0) : new Thickness(0,6,0,0) };
+                var title=Label(labels[i],13,index==selected ? accent : ink);
+                title.FontWeight=FontWeights.SemiBold;
+                title.HorizontalAlignment=page==SettingsPage.Calendar ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+                description.Children.Add(title);
+                content.Children.Add(description);
                 if(page==SettingsPage.Calendar)
                 {
-                    string[] tips=["按周滚动，可跨月","从月初排到月末","显示选定日期所在的一周","从选定日期起连续显示"];
-                    var tip=Label(tips[index],12,Muted);
+                    string[] tips=["按周滚动，可跨月","从月初排到月末","显示选中日所在周","从选中日连续显示"];
+                    var tip=Label(tips[index],12,muted);
                     tip.Margin=new Thickness(0,4,0,0);
-                    tip.HorizontalAlignment=HorizontalAlignment.Center;
-                    content.Children.Add(tip);
+                    description.Children.Add(tip);
                 }
-                button.Content=content;
-                button.Padding=new Thickness(2,12,2,12);
+                button.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+                content.HorizontalAlignment=HorizontalAlignment.Center;
+                button.Margin=new Thickness(i==0 ? 0 : 4,0,i==labels.Length-1 ? 0 : 4,6);
+                button.Padding=new Thickness(0,0,0,0);
+                button.Background=index==selected ? Paint("#F2FBF9") : surface;
+                button.Content=new Border { Child=content,Padding=new Thickness(6,11,6,11),
+                    BorderBrush=index==selected ? accent : rule,BorderThickness=new Thickness(1) };
                 System.Windows.Automation.AutomationProperties.SetName(button,labels[i]);
                 choices.Children.Add(button);
             }
@@ -163,7 +194,8 @@ public partial class MainWindow
 
         void ColorField(string name,string color,Action<string> change)
         {
-            var swatch=new Button { Width=84,Height=23, Background=Paint(color), ToolTip=color };
+            var swatch=new Button { Width=84,Height=23, Background=Paint(color), ToolTip=color,
+                Foreground=Paint("#ACBCC6"),BorderThickness=new Thickness(1),Padding=new Thickness(0) };
             swatch.Click+=(_,_)=> PickColor(color,hex=>
             {
                 color=hex;
@@ -190,7 +222,7 @@ public partial class MainWindow
 
         void Describe(string text)
         {
-            var label=Label(text,12.5,Muted);
+            var label=Label(text,12.5,muted);
             label.TextWrapping=TextWrapping.Wrap;
             label.Margin=new Thickness(0,8,0,10);
             body.Children.Add(label);
@@ -205,14 +237,16 @@ public partial class MainWindow
             foreach(var item in pages)
             {
                 bool selected=item.Key==page;
-                item.Value.Background=selected ? Paint("#303841") : Brushes.Transparent;
-                item.Value.Foreground=selected ? Accent : Muted;
+                item.Value.Background=selected ? tint : Brushes.Transparent;
+                item.Value.FontWeight=selected ? FontWeights.SemiBold : FontWeights.Normal;
+                item.Value.Padding=new Thickness(12,0,0,0);
+                item.Value.Foreground=selected ? accent : muted;
             }
             subnav.Visibility=page==SettingsPage.Calendar ? Visibility.Visible : Visibility.Collapsed;
             foreach(Button tab in subnav.Children)
             {
                 bool selected=tab==(appearance ? layout : views);
-                tab.Foreground=selected ? Accent : Muted;
+                tab.Foreground=selected ? accent : muted;
                 tab.Padding=new Thickness(0,5,0,5);
                 tab.Margin=new Thickness(0,0,22,0);
                 tab.BorderThickness=new Thickness(0,0,0,selected ? 2 : 0);
@@ -233,7 +267,7 @@ public partial class MainWindow
         void ViewOptions()
         {
             Section("视图样式");
-            var modes=new UniformGrid { Rows=1,Margin=new Thickness(0,0,0,1) };
+            var modes=new UniformGrid { Rows=1,Margin=new Thickness(0,2,0,8) };
             bool month=prefs.View<2;
             void Mode(string name,bool monthly)
             {
@@ -243,8 +277,9 @@ public partial class MainWindow
                     Apply();
                     Open(page);
                 });
-                button.Foreground=month==monthly ? Accent : Muted;
-                button.Background=month==monthly ? Paint("#303E49") : UI.Panel;
+                button.Foreground=month==monthly ? accent : muted;
+                button.Background=month==monthly ? tint : window.Background;
+                button.FontWeight=month==monthly ? FontWeights.SemiBold : FontWeights.Normal;
                 button.HorizontalContentAlignment=HorizontalAlignment.Center;
                 modes.Children.Add(button);
             }
@@ -275,7 +310,7 @@ public partial class MainWindow
             {
                 Section("星期与周数");
                 Flag("显示自然周数",prefs.WeekNumbers,v=>prefs.WeekNumbers=v);
-                DockPanel startRow=null!, endRow=null!;
+                Border startRow=null!, endRow=null!;
                 void ShowTerm(bool show)
                 {
                     prefs.TeachingWeeks=show;
@@ -302,7 +337,7 @@ public partial class MainWindow
             Section("中国大陆节假日");
             Flag("显示节假日与调休",prefs.Holidays,v=>prefs.Holidays=v);
             Flag("联网更新放假安排",prefs.Online,v=>prefs.Online=v);
-            var status=Label(holidays.Status,13,Muted);
+            var status=Label(holidays.Status,13,muted);
             var refresh=new Button { Content="更新当前年份" };
             refresh.Click+=async (_,_)=>{
                 if(!prefs.Online) {status.Text="请先开启联网更新";return;}
@@ -327,7 +362,7 @@ public partial class MainWindow
             Flag("单元格显示勾选框",prefs.CellCheck,v=>prefs.CellCheck=v);
             Flag("任务只显示一行",prefs.OneLine,v=>prefs.OneLine=v);
             Section("已完成任务");
-            Flag("显示已完成任务",prefs.ShowDone,v=>prefs.ShowDone=v);
+            Flag("显示已完成任务",prefs.ShowDone,v=>{prefs.ShowDone=v;hideCompleted=false;});
             Flag("显示完成标记",prefs.DoneMark,v=>prefs.DoneMark=v);
             Flag("删除线",prefs.Strike,v=>prefs.Strike=v);
             Flag("淡化文字",prefs.Fade,v=>prefs.Fade=v);
@@ -350,7 +385,7 @@ public partial class MainWindow
             Flag("毛玻璃（取决于系统支持）",prefs.Blur,v=>prefs.Blur=v);
             Flag("阴影",prefs.Shadow,v=>prefs.Shadow=v);
             Flag("自动隐藏工具栏",prefs.AutoHide,v=>prefs.AutoHide=v);
-            Line("窗口",Button("调整位置和大小",()=>{window.Close(); AdjustBounds();}));
+            Line("位置和大小",Button("调整桌面布局",AdjustBounds));
         }
 
         void NoteOptions()
@@ -416,7 +451,7 @@ public partial class MainWindow
             archive.Children.Add(Button("导出存档",()=>Export(window)));
             archive.Children.Add(Button("导入存档",()=>Import(window)));
             Line("日历存档",archive);
-            Describe("导入会替换当前内容，建议先导出存档。");
+            Describe("自动保留最近 3 次保存前的数据。导入会替换当前内容，建议先导出存档。");
         }
 
         void About()
@@ -431,21 +466,21 @@ public partial class MainWindow
             {
                 var column=new StackPanel { Margin=new Thickness(12,9,12,0) };
                 guide.Children.Add(column);
-                column.Children.Add(Label(name,13,Accent));
+                column.Children.Add(Label(name,13,accent));
                 foreach(var (action,key) in entries)
                 {
                     var row=new DockPanel { MinHeight=28 };
-                    var shortcut=Label(key,12.5,Muted);
+                    var shortcut=Label(key,12.5,muted);
                     DockPanel.SetDock(shortcut,Dock.Right);
                     row.Children.Add(shortcut);
                     row.Children.Add(Label(action));
                     column.Children.Add(row);
                 }
             }
-            Group("任务编辑",("编辑任务","双击日期或任务"),("更改日期","拖动任务"),("更多操作","右键任务"),
+            Group("任务编辑",("编辑任务","双击日期或任务"),("更改日期","拖动任务"),("复制任务","Ctrl + 拖动"),("更多操作","右键任务"),
                 ("新增一行","Enter"),("清空当天","Ctrl+A 后按退格"),("切换粗体","Ctrl+B"),("保存","Ctrl+Enter"),("取消编辑","Esc 或点击桌面"));
             Group("日历操作",("编辑今天的任务","Ctrl+N"),("搜索","Ctrl+F"),("撤销","Ctrl+Z"),("重做","Ctrl+Y"),
-                ("上一页 / 下一页","Page Up / Page Down"),("回到今天","Home"),("暂停卡片吸附","按住 Shift 拖动"),("便签行样式","右键文字或点 Aa"));
+                ("上一页 / 下一页","Page Up / Page Down"),("回到今天","Home 或双击标题"),("调整桌面布局","Enter 保存，Esc 取消"),("暂停吸附","Shift + 拖动"),("便签行样式","右键文字或点 Aa"));
             Section("提醒与许可");
             void Detail(string label,string text)
             {
@@ -453,7 +488,7 @@ public partial class MainWindow
                 var caption=Label(label,12.5);
                 caption.Width=74;
                 row.Children.Add(caption);
-                var value=Label(text,12.5,Muted);
+                var value=Label(text,12.5,muted);
                 value.TextWrapping=TextWrapping.Wrap;
                 row.Children.Add(value);
                 body.Children.Add(row);
@@ -489,7 +524,7 @@ public partial class MainWindow
             DelaySettings();
             Open(page);
         });
-        reset.Foreground=Accent;
+        reset.Foreground=accent;
         reset.HorizontalAlignment=HorizontalAlignment.Left;
         DockPanel.SetDock(reset,Dock.Bottom);
         sidebar.Children.Add(reset);
@@ -498,7 +533,8 @@ public partial class MainWindow
         window.PreviewKeyDown+=(_,e)=>{if(e.Key==Key.Escape)window.Close();};
         // Keep a single modeless settings window. Other desktop actions can change these flags.
         showSettings=target=>{Open(target);window.Activate();};
-        window.Closed+=(_,_)=>showSettings=null;
+        settingsWindow=window;
+        window.Closed+=(_,_)=>{showSettings=null;settingsWindow=null;};
         (int,bool,bool,bool,bool) State() => (prefs.View,prefs.Notes,prefs.ShowGoals,prefs.ShowPictures,privateMode);
         var previous=State();
         window.Deactivated+=(_,_)=>previous=State();

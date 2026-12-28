@@ -2,11 +2,13 @@ using System;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
+using System.Windows.Media.Animation;
 using Microsoft.Win32;
 using Forms = System.Windows.Forms;
 using Drawing = System.Drawing;
@@ -84,7 +86,7 @@ public partial class MainWindow : Window
         return tray;
     }
 
-    private bool checkingUpdates;
+    private bool checkingUpdates,updating;
     private async void CheckForUpdates(Window? manual=null)
     {
         if (checkingUpdates)
@@ -95,7 +97,7 @@ public partial class MainWindow : Window
         checkingUpdates=true;
         var latest=await Task.Run(Updates.Latest);
         checkingUpdates=false;
-        if (closing || manual is { IsVisible:false } || manual==null && !prefs.CheckUpdates) return;
+        if (closing || originalBounds.HasValue || manual is { IsVisible:false } || manual==null && !prefs.CheckUpdates) return;
         if (latest==null || latest<=Updates.Current)
         {
             if (manual!=null) MessageBox.Show(manual,latest==null ? "暂时无法连接 GitHub，请稍后重试。" : "当前已是最新版本。","检查更新");
@@ -121,8 +123,12 @@ public partial class MainWindow : Window
         DockPanel.SetDock(buttons,Dock.Bottom);
         frame.Children.Add(buttons);
         frame.Children.Add(status);
-        bool busy=false;
-        dialog.Closing+=(_,e)=>e.Cancel=busy && !closing;
+        CancellationTokenSource? pending=null;
+        bool launching=false;
+        dialog.Closing+=(_,e)=>{
+            e.Cancel=launching && !closing;
+            if(!e.Cancel) pending?.Cancel();
+        };
         accept.Click+=async (_,_)=>{
             if(!installed)
             {
@@ -131,26 +137,43 @@ public partial class MainWindow : Window
                 return;
             }
             if(!SaveNote() || !SaveSettings()) return;
-            busy=true;
-            buttons.IsEnabled=false;
-            status.Text="正在下载并校验安装包…";
+            accept.IsEnabled=false;
+            defer.Content="取消下载";
+            status.Text="正在下载 "+Updates.Tag(latest)+"…";
+            status.ToolTip=null;
+            using var cancellation=new CancellationTokenSource();
+            pending=cancellation;
+            var token=cancellation.Token;
+            var progress=new Progress<string>(message=>{if(!launching && !token.IsCancellationRequested) status.Text=message;});
             try
             {
-                var bytes=await Updates.Download(latest);
-                if (closing || !dialog.IsVisible) return;
+                var bytes=await Task.Run(()=>Updates.Download(latest,token,progress),token);
+                if (closing || token.IsCancellationRequested || !dialog.IsVisible) return;
                 if (!SaveNote() || !SaveSettings()) { status.Text="请先保存更改，再重试。"; return; }
-                Updates.Start(bytes,latest);
-                busy=false;
+                launching=true;
+                defer.IsEnabled=false;
+                status.Text="正在启动安装程序，完成后将自动重启…";
+                await Task.Run(()=>Updates.Start(bytes,latest));
+                launching=false;
+                updating=true;
                 dialog.Close();
                 Close();
             }
             catch(Exception error)
             {
-                status.Text="更新未完成，当前版本仍可使用。\n"+error.Message;
+                if(token.IsCancellationRequested) return;
+                status.Text=error is OperationCanceledException ? "下载超时，请检查网络后重试。" :
+                    "更新未完成，当前版本仍可使用。\n"+error.Message;
                 status.ToolTip=error.Message;
                 accept.Content="重试";
             }
-            finally { busy=false; buttons.IsEnabled=true; }
+            finally
+            {
+                launching=false;
+                pending=null;
+                defer.Content="稍后";
+                accept.IsEnabled=defer.IsEnabled=true;
+            }
         };
         dialog.ShowDialog();
     }
@@ -222,6 +245,7 @@ public partial class MainWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         clock.Stop();
+        headingDelay?.Stop();
         displayDelay.Stop();
         noteDelay.Stop();
         saveDelay.Stop();
@@ -231,7 +255,7 @@ public partial class MainWindow : Window
         tray?.ContextMenuStrip?.Dispose();
         tray?.Dispose();
         icon?.Dispose();
-        if(closing && !notesDirty) NoteImages.Prune();
+        if(closing && !updating && !notesDirty) NoteImages.Prune();
         base.OnClosed(e);
     }
 
@@ -241,17 +265,66 @@ public partial class MainWindow : Window
         if (e.Mode == PowerModes.Resume) Dispatcher.InvokeAsync(()=>{ QueueDesktop(); Tick(); });
     }
 
-    private void SetTools(bool show)
+    private void SetTools(bool show,bool animate=false)
     {
-        PrevPage.Visibility = NextPage.Visibility = LeftTools.Visibility = RightTools.Visibility =
-            show && !originalBounds.HasValue ? Visibility.Visible : Visibility.Hidden;
+        show&=!originalBounds.HasValue;
+        foreach(var panel in new[]{LeftTools,RightTools})
+        {
+            double from=panel.Visibility==Visibility.Visible ? panel.Opacity : 0;
+            panel.BeginAnimation(OpacityProperty,null);
+            panel.IsHitTestVisible=show;
+            if(!animate || !prefs.AutoHide || originalBounds.HasValue || !SystemParameters.ClientAreaAnimation)
+            {
+                panel.Visibility=show ? Visibility.Visible : Visibility.Hidden;
+                continue;
+            }
+            panel.Visibility=Visibility.Visible;
+            var fade=new DoubleAnimation(from,show ? 1 : 0,TimeSpan.FromMilliseconds(120));
+            fade.Completed+=(_,_)=>{
+                if(!panel.IsHitTestVisible) panel.Visibility=Visibility.Hidden;
+                panel.BeginAnimation(OpacityProperty,null);
+            };
+            panel.BeginAnimation(OpacityProperty,fade);
+        }
     }
-    private void Reveal(object sender, MouseEventArgs e) => SetTools(true);
-    private void Conceal(object sender, MouseEventArgs e) => SetTools(!prefs.AutoHide);
+    private void Reveal(object sender, MouseEventArgs e) => SetTools(true,true);
+    private void Conceal(object sender, MouseEventArgs e) => SetTools(!prefs.AutoHide,true);
 
     private void DragHeader(object sender, MouseButtonEventArgs e)
     {
         if (originalBounds.HasValue && e.LeftButton == MouseButtonState.Pressed) DragMove();
+    }
+
+    private DispatcherTimer? headingDelay;
+    private void HeadingPress(object sender,MouseButtonEventArgs e)
+    {
+        if(e.ClickCount!=2) return;
+        e.Handled=true;
+        GoToday(sender,e);
+    }
+
+    private void HeadingClick(object sender,RoutedEventArgs e)
+    {
+        if(!Heading.IsMouseOver) { PickDate(sender,e); return; }
+        headingDelay?.Stop();
+        headingDelay=new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(Forms.SystemInformation.DoubleClickTime) };
+        headingDelay.Tick+=(_,_)=>{
+            headingDelay.Stop();
+            if(IsVisible && !originalBounds.HasValue && !closing && IsActive) PickDate(sender,e);
+        };
+        headingDelay.Start();
+    }
+
+    private int wheelDelta;
+    private void PageWheel(object sender,MouseWheelEventArgs e)
+    {
+        if(originalBounds.HasValue || Keyboard.Modifiers!=ModifierKeys.None || dragged!=null) return;
+        e.Handled=true;
+        if(Math.Sign(wheelDelta)!=Math.Sign(e.Delta)) wheelDelta=0;
+        wheelDelta+=e.Delta;
+        if(Math.Abs(wheelDelta)<120) return;
+        Step(-Math.Sign(wheelDelta));
+        wheelDelta%=120;
     }
 
     private void GoToday(object? sender, RoutedEventArgs? e) => Navigate(Dates.Today);
@@ -271,6 +344,7 @@ public partial class MainWindow : Window
     private void Navigate(DateTime date)
     {
         if (date.Year is < 1901 or > 2199) return;
+        headingDelay?.Stop();
         focus = date;
         Render();
     }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Windows.Controls;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
@@ -93,6 +94,7 @@ public partial class MainWindow
     {
         const int wmNcHitTest = 0x84;
         if(message is 0x7E or 0x1A) QueueDesktop(); // WM_DISPLAYCHANGE, WM_SETTINGCHANGE
+        if (message==0x216 && originalBounds.HasValue) return SnapMoving(this,lParam,ref handled);
         if (message != wmNcHitTest || !originalBounds.HasValue || WindowState != WindowState.Normal) return 0;
         return ResizeEdge(this,lParam,ref handled);
     }
@@ -127,7 +129,7 @@ public partial class MainWindow
     private static extern bool GetWindowRect(nint hwnd,out ScreenRect rect);
 
     // WM_MOVING supplies physical screen coordinates, even across monitors.
-    private static void WidgetEdges(Window sheet,Func<IEnumerable<Window>> neighbors,Func<bool> snap,Action finished,int snapGap)
+    private void WidgetEdges(Window sheet,Func<bool> snap,Action finished)
     {
         DesktopLayer(sheet);
         var source=HwndSource.FromHwnd(new WindowInteropHelper(sheet).Handle);
@@ -135,27 +137,38 @@ public partial class MainWindow
             const int hitTest=0x84,moving=0x216,exitSizeMove=0x232;
             if(sheet.ResizeMode==ResizeMode.NoResize) return IntPtr.Zero;
             if(message==hitTest) return ResizeEdge(sheet,lp,ref handled);
-            if(message==exitSizeMove) sheet.Dispatcher.InvokeAsync(finished);
-            if(message!=moving || !snap() || (Keyboard.Modifiers & ModifierKeys.Shift)!=0) return IntPtr.Zero;
-            var rect=Marshal.PtrToStructure<ScreenRect>(lp);
-            if(!SnapEdges(sheet,ref rect,neighbors(),snapGap)) return IntPtr.Zero;
-            Marshal.StructureToPtr(rect,lp,false);
-            handled=true;
-            return new IntPtr(1);
+            if(message==exitSizeMove && !originalBounds.HasValue) sheet.Dispatcher.InvokeAsync(finished);
+            return message==moving && snap() ? SnapMoving(sheet,lp,ref handled) : 0;
         });
     }
 
-    private static bool SnapEdges(Window sheet,ref ScreenRect rect,IEnumerable<Window> neighbors,int snapGap)
+    private IEnumerable<(Guid Id,Window Sheet)> Cards()
     {
+        foreach(var pair in noteViews) yield return (pair.Key,pair.Value.Sheet);
+        foreach(var pair in goalViews) yield return (pair.Key,pair.Value);
+    }
+
+    private nint SnapMoving(Window sheet,nint lp,ref bool handled)
+    {
+        if((Keyboard.Modifiers & ModifierKeys.Shift)!=0) return 0;
+        IEnumerable<Window> Neighbors()
+        {
+            foreach(var card in Cards()) yield return card.Sheet;
+            yield return this;
+        }
+        var rect=Marshal.PtrToStructure<ScreenRect>(lp);
         double scale=System.Windows.Media.VisualTreeHelper.GetDpi(sheet).DpiScaleX;
-        int gap=(int)Math.Round(snapGap*scale),limit=(int)Math.Round(12*scale);
+        int spacing=(int)Math.Round(8*scale),limit=(int)Math.Round(12*scale);
         int dx=limit+1,dy=limit+1;
         static void Near(ref int best,int delta)
         {
             if(Math.Abs(delta)<Math.Abs(best)) best=delta;
         }
-        foreach(var other in neighbors)
+        foreach(var other in Neighbors())
         {
+            // A nearby card takes precedence over the larger calendar behind it.
+            if(other==this && (dx<=limit || dy<=limit)) break;
+            int gap=sheet.Tag is Goal && other.Tag is Goal ? 0 : spacing;
             if(other==sheet || !other.IsVisible ||
                 !GetWindowRect(new WindowInteropHelper(other).Handle,out var target)) continue;
             if(rect.Left>target.Right+gap+limit || rect.Right<target.Left-gap-limit ||
@@ -173,15 +186,39 @@ public partial class MainWindow
         if(dy>limit) dy=0;
         rect.Left+=dx; rect.Right+=dx;
         rect.Top+=dy; rect.Bottom+=dy;
-        return dx!=0 || dy!=0;
+        if(dx==0 && dy==0) return 0;
+        Marshal.StructureToPtr(rect,lp,false);
+        handled=true;
+        return 1;
     }
 
     private Placement? originalBounds;
 
+    private readonly List<(Guid Id,Window Sheet,Placement Bounds,ResizeMode Mode,Grid Root,Border Overlay)> adjustingCards=[];
+
     private void AdjustBounds()
     {
-        if (originalBounds.HasValue) return;
+        if (originalBounds.HasValue || !SaveNote()) return;
+        settingsWindow?.Close();
         originalBounds = Capture(this);
+        foreach(var (id,sheet) in Cards())
+        {
+            if(!sheet.IsVisible || sheet.Content is not Grid root) continue;
+            var overlay=new Border { Background=UI.Paint("#008D86",.08),BorderBrush=UI.Paint("#BEE5F2"),
+                BorderThickness=new Thickness(1),Focusable=true,Cursor=Cursors.SizeAll };
+            Grid.SetColumnSpan(overlay,Math.Max(1,root.ColumnDefinitions.Count));
+            Grid.SetRowSpan(overlay,Math.Max(1,root.RowDefinitions.Count));
+            overlay.MouseLeftButtonDown+=(_,e)=>{
+                e.Handled=true;
+                overlay.Focus();
+                if(e.LeftButton==MouseButtonState.Pressed) sheet.DragMove();
+            };
+            overlay.MouseRightButtonUp+=(_,e)=>e.Handled=true;
+            adjustingCards.Add((id,sheet,Capture(sheet),sheet.ResizeMode,root,overlay));
+            root.Children.Add(overlay);
+            sheet.PreviewKeyDown+=Keys;
+            sheet.ResizeMode=ResizeMode.CanResize;
+        }
         ResizeMode = ResizeMode.CanResize;
         Adjust.Visibility = Visibility.Visible;
         SetTools(false);
@@ -201,14 +238,27 @@ public partial class MainWindow
 
     private void AcceptBounds(object sender, RoutedEventArgs e)
     {
-        if(!SameDesktop()) return;
-        FinishAdjustment();
+        if(!originalBounds.HasValue || !SameDesktop()) return;
+        FinishAdjustment(save:true);
         RememberBounds();
+        SaveSettings();
     }
 
-    private void FinishAdjustment()
+    private void FinishAdjustment(bool save=false)
     {
+        foreach(var (id,sheet,bounds,mode,root,overlay) in adjustingCards)
+        {
+            sheet.PreviewKeyDown-=Keys;
+            root.Children.Remove(overlay);
+            sheet.ResizeMode=mode;
+            var target=save ? Capture(sheet) : bounds;
+            if(save) Remember(id,target);
+            Place(sheet,target);
+        }
+        adjustingCards.Clear();
         originalBounds = null;
+        UpdateNotes();
+        UpdateGoals();
         Adjust.Visibility = Visibility.Collapsed;
         SetTools(!prefs.AutoHide || Bar.IsMouseOver);
         Bar.IsEnabled = true;

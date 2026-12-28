@@ -71,7 +71,7 @@ public partial class MainWindow
 
     private void UpdateGoals()
     {
-        if(closing || !IsLoaded) return;
+        if(closing || originalBounds.HasValue || !IsLoaded) return;
         var visible=privateMode || !prefs.ShowGoals ? Array.Empty<Goal>() :
             Goals().Where(g=>!g.Style.Hidden).OrderBy(g=>g.Date).ToArray();
         foreach(var id in goalViews.Keys.Except(visible.Select(g=>g.Id)).ToArray())
@@ -86,11 +86,12 @@ public partial class MainWindow
             if(!goalViews.TryGetValue(goal.Id,out var sheet))
             {
                 sheet=Widget("目标倒数日",CardStyle.MinWidth,CardStyle.MinHeight,
-                    ()=>goalViews.Values,()=>prefs.GoalSnap,RememberCard,snapGap:0);
+                    ()=>prefs.GoalSnap,RememberCard);
                 goalViews.Add(goal.Id,sheet);
                 sheet.Closing+=(_,e)=>{
                     if(closing || !goalViews.ContainsKey(goal.Id)) return;
                     e.Cancel=true;
+                    if(originalBounds.HasValue) return;
                     Dispatcher.InvokeAsync(()=>{
                         if (sheet.Tag is Goal current && goalViews.ContainsKey(current.Id))
                             SaveGoal(current with { Style=current.Style with { Hidden=true } });
@@ -186,7 +187,7 @@ public partial class MainWindow
         gear.Margin=new Thickness(0,6,6,0);
         gear.Opacity=0;
         Add(grid,gear,1);
-        void ShowGear() => gear.Opacity=grid.IsMouseOver || gear.IsKeyboardFocused ? 1 : 0;
+        void ShowGear() => gear.Opacity=!originalBounds.HasValue && (grid.IsMouseOver || gear.IsKeyboardFocused) ? 1 : 0;
         grid.MouseEnter+=(_,_)=>ShowGear();
         grid.MouseLeave+=(_,_)=>ShowGear();
         gear.IsKeyboardFocusedChanged+=(_,_)=>ShowGear();

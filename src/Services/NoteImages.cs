@@ -148,7 +148,8 @@ internal static class NoteImages
             if(!Directory.Exists(directory) || !Directory.EnumerateFiles(directory,"note-image-*.bin").Any() ||
                 Directory.EnumerateFiles(directory,"tasks.json.broken-*").Any() ||
                 !File.Exists(Storage.Items) || !File.Exists(Storage.Items+".bak")) return;
-            var keep=Ids(Storage.Parse<Agenda>(Storage.Items)).Concat(Ids(Storage.Parse<Agenda>(Storage.Items+".bak")))
+            var keep=Storage.Backups(Storage.Items).Append(Storage.Items).Where(File.Exists)
+                .SelectMany(file=>Ids(Storage.Parse<Agenda>(file)))
                 .Select(Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach(var file in new DirectoryInfo(directory).EnumerateFiles("note-image-*.bin"))
             {
@@ -158,7 +159,7 @@ internal static class NoteImages
             }
         }
         catch(Exception e) when(e is IOException or UnauthorizedAccessException or InvalidDataException or
-            System.Text.Json.JsonException or FormatException) { /* Preserve files if either copy is unreadable. */ }
+            System.Text.Json.JsonException or FormatException) { /* Preserve files if any copy is unreadable. */ }
     }
 
     public static void Export(Stream output,Agenda agenda)

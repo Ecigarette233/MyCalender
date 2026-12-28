@@ -197,7 +197,14 @@ public partial class MainWindow
             context.DrawRectangle(new LinearGradientBrush(Color.FromRgb(149,176,190), Color.FromRgb(48,85,113),45),
                 null,new Rect(0,0,window.ActualWidth,window.ActualHeight));
         bmp.Render(background);
-        bmp.Render(window);
+        if(window is Grid { Name:"Bar" })
+        {
+            var header=new DrawingVisual();
+            using(var context=header.RenderOpen())
+                context.DrawRectangle(new VisualBrush(window),null,new Rect(window.RenderSize));
+            bmp.Render(header);
+        }
+        else bmp.Render(window);
         var png=new PngBitmapEncoder();
         png.Frames.Add(BitmapFrame.Create(bmp));
         using var file=File.Create(Path.Combine(AppContext.BaseDirectory,name+".png"));
@@ -208,6 +215,9 @@ public partial class MainWindow
     {
         UpdateLayout();
         var slots = Days.Children.OfType<Border>().ToDictionary(b => (Grid.GetColumn(b),Grid.GetRow(b)));
+        Check(!slots.ContainsKey((0,0)) && slots.ContainsKey((0,1)) &&
+            Math.Abs(Bar.TranslatePoint(new Point(),Surface).X-slots[(1,0)].TranslatePoint(new Point(),Surface).X)<.01,
+            "week column starts below the empty corner and toolbar aligns with first weekday");
         var scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
         foreach (var pair in slots)
         {
@@ -281,23 +291,54 @@ public partial class MainWindow
         Check(!Controls<TextBlock>(Days).Any(t=>t.Text.StartsWith("教")) &&
             Controls<TextBlock>(Days).Any(t=>t.Text==Dates.WeekNumber(lastWeek.AddDays(7))),"week cutoff retains natural week");
         Click(this,"月视图");
+        Width=MinWidth;
+        prefs.Gap=10;
+        Navigate(termDay);
+        UpdateLayout();
+        Check(!Controls<TextBlock>(Days).Any(t=>t.Text=="周次") &&
+            Heading.TranslatePoint(new Point(Heading.ActualWidth,0),Bar).X<=RightTools.TranslatePoint(new Point(),Bar).X &&
+            MenuButton.TranslatePoint(new Point(MenuButton.ActualWidth,0),Bar).X<=Bar.ActualWidth,
+            "narrow toolbar keeps all tools with teaching weeks and maximum gap");
+        prefs.Gap=1;
         prefs.SemesterEnd=null;
         prefs.Semester=null;
+        prefs.WeekNumbers=false;
+        Navigate(today);
+        UpdateLayout();
+        Check(Bar.Margin.Left==0 && Bar.ActualWidth==Days.ActualWidth,"hidden week column leaves no notch");
+        prefs.WeekNumbers=true;
+        Width=1092;
         Navigate(today);
         Snapshot(this,"aligned");
+        Snapshot(Bar,"navigation");
+        foreach(double windowWidth in new[]{MinWidth,589,590,662,900})
+        {
+            Width=windowWidth;
+            UpdateLayout();
+            double Edge(FrameworkElement item,double x)=>
+                Math.Round(item.TranslatePoint(new Point(x,0),Bar).X/hairline)*hairline;
+            double LeftEdge(FrameworkElement item)=>Edge(item,0);
+            double RightEdge(FrameworkElement item)=>Edge(item,item.ActualWidth);
+            var tools=RightTools.Children.Cast<Button>().ToArray();
+            Check(Math.Abs(LeftEdge(Heading)+Heading.ActualWidth/2-Bar.ActualWidth/2)<1 &&
+                RightEdge(WeekMode)<=LeftEdge(Heading) && RightEdge(Heading)<=LeftEdge(tools[0]) &&
+                tools[^3]==PrevPage && tools[^2]==NextPage && tools[^1]==MenuButton &&
+                RightEdge(tools[^4])+7<=LeftEdge(PrevPage) && RightEdge(PrevPage)<=LeftEdge(NextPage) &&
+                RightEdge(NextPage)<=LeftEdge(MenuButton) && RightEdge(MenuButton)<=Bar.ActualWidth,
+                $"centered title and right navigation at {windowWidth}");
+        }
         Width=MinWidth;
         Navigate(new DateTime(2026,12,18));
         CheckGrid();
-        Check(Heading.TranslatePoint(new Point(Heading.ActualWidth,0),Bar).X <=
-            NextPage.TranslatePoint(new Point(),Bar).X &&
-            PrevPage.TranslatePoint(new Point(PrevPage.ActualWidth,0),Bar).X <= Heading.TranslatePoint(new Point(),Bar).X &&
-            NextPage.TranslatePoint(new Point(NextPage.ActualWidth,0),Bar).X <= RightTools.TranslatePoint(new Point(),Bar).X,"compact navigation and modules");
+        Snapshot(Bar,"navigation-compact");
         Snapshot(this,"hotfix-toolbar");
         var arrow=NextPage.TranslatePoint(new Point(),Bar);
-        Step(1);
+        NextPage.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         UpdateLayout();
-        Check(NextPage.TranslatePoint(new Point(),Bar)==arrow,"month navigation stays fixed");
-        Step(-1);
+        Check(focus==new DateTime(2027,1,18) && NextPage.TranslatePoint(new Point(),Bar)==arrow,
+            "month navigation stays fixed");
+        PrevPage.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(focus==new DateTime(2026,12,18),"previous page returns to original month");
         UpdateLayout();
         Click(this,new DateTime(2027,1,1).ToString("MMMM",language));
         Check(focus==new DateTime(2027,1,1),"year boundary link");
@@ -355,6 +396,18 @@ public partial class MainWindow
         AdjustBounds();
         AcceptBounds(this,new RoutedEventArgs());
         Check(ResizeMode==ResizeMode.NoResize,"confirm locks calendar");
+        var anchor=focus;
+        var wheel=new MouseWheelEventArgs(Mouse.PrimaryDevice,Environment.TickCount,-120) { RoutedEvent=Mouse.MouseWheelEvent };
+        Days.RaiseEvent(wheel);
+        Check(wheel.Handled && focus!=anchor,"wheel advances the calendar");
+        DoubleClick(Heading);
+        Check(focus==Dates.Today && headingDelay?.IsEnabled!=true,"double-click title returns to today");
+        Navigate(anchor);
+        var toggle=MainMenu(MenuButton,new RoutedEventArgs()).Items.OfType<MenuItem>()
+            .Single(m=>m.Header as string=="暂时隐藏已完成任务");
+        toggle.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Check(hideCompleted && prefs.ShowDone,"temporary filter preserves preferences");
+        toggle.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         CheckGrid();
         Check(Math.Abs(ActualWidth-originalSize.Width)<2 && Math.Abs(ActualHeight-originalSize.Height)<2,
             $"restore size (expected {originalSize}, actual {RenderSize})");
@@ -578,6 +631,10 @@ public partial class MainWindow
                     cells.Keys.Min()==new DateTime(2026,12,7) && cells.Keys.Max()==new DateTime(2027,1,10),
                     "five rows with two past weeks place today in row three");
                 Snapshot(this,"floating-today");
+                teaching=Controls<CheckBox>(settings).Single(c=>System.Windows.Automation.AutomationProperties.GetName(c)=="显示教学周数");
+                ToggleWeek();
+                Snapshot(settings,"settings-light");
+                ToggleWeek();
                 prefs.Sunday=true;
                 Render();
                 Check(cells.Keys.Min()==new DateTime(2026,12,6) && Grid.GetRow(cells[today])==3,
@@ -625,7 +682,7 @@ public partial class MainWindow
                 Snapshot(settings,"cell-options");
                 Click(settings,"日历");
                 Click(settings,"外观与布局");
-                Check(Has("字体") && Has("今日边框") && Has("调整位置和大小") && !Has("锁定日历位置和大小"),"calendar appearance settings");
+                Check(Has("字体") && Has("今日边框") && Has("调整桌面布局") && !Has("锁定日历位置和大小"),"calendar appearance settings");
                 Snapshot(settings,"appearance");
                 var originalCell=cells.First().Value;
                 var opacity=Controls<Slider>(settings).Single();
@@ -891,9 +948,15 @@ public partial class MainWindow
         NoteImages.Prune();
         Check(File.Exists(NoteImages.PathFor(kept)),"backup retains removed pictures");
         Storage.Save(Storage.Items,empty);
+        Storage.Save(Storage.Items,empty);
+        NoteImages.Prune();
+        Check(File.Exists(NoteImages.PathFor(kept)),"third backup keeps its pictures");
+        Storage.Save(Storage.Items,empty);
         NoteImages.Prune();
         Check(!File.Exists(NoteImages.PathFor(kept)),"release unused picture after backup rotates");
         File.WriteAllText(Storage.Items,"{");
+        File.WriteAllText(Storage.Items+".bak","{");
+        File.WriteAllText(Storage.Items+".bak.2","{");
         Check(Storage.Load(Storage.Items,new Agenda { Tasks=[] }).Tasks.Count==2,"backup");
     }
 
@@ -959,6 +1022,7 @@ public partial class MainWindow
         }
         AwaitPicture(view.Body);
         CheckWidgetMenu(NoteMenu(photo.Id),"图片");
+        CheckUnifiedLayout(photo.Id);
         var alternate=new RenderTargetBitmap(48,72,96,96,PixelFormats.Pbgra32);
         alternate.Render(visual);
         ReplacePicture(photo.Id,NoteImages.Encode(alternate));
@@ -1105,6 +1169,14 @@ public partial class MainWindow
         var repeat=new Todo(yesterday,"复习",Done:true) { Repeat=Repeat.Daily,Completed=[yesterday],Countdown=true };
         Commit(agenda with { Tasks=[new Todo(yesterday,"未完成"),repeat] });
         Check(Goals().Single().Date==today,"completed first occurrence keeps next countdown");
+        Move(repeat,yesterday,today,null,copy:true);
+        Check(agenda.Tasks.Last() is { Repeat:Repeat.None,Done:false,Countdown:true } copy &&
+            copy.Date==today && copy.Id!=repeat.Id && agenda.Tasks[1]==repeat,"Ctrl drag copies only one occurrence");
+        Undo();
+        Check(agenda.Tasks.Count==2 && agenda.Tasks[1]==repeat,"undo copy retains series");
+        try { Updates.Download(Updates.Current,new System.Threading.CancellationToken(true)).GetAwaiter().GetResult();
+            throw new Exception("Cancelled download started"); }
+        catch(OperationCanceledException) { Check(true,"cancel update before network access"); }
         var recurring=TaskCommands(repeat,today,cells.Values.First()).Items.OfType<MenuItem>().Last();
         Check(recurring.Items.OfType<MenuItem>().Select(m=>m.Header).SequenceEqual(new[]{"仅删除本次","删除整个重复系列"}),
             "recurrence deletion scope");

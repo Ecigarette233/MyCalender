@@ -7,6 +7,7 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace MyCalender;
@@ -59,24 +60,29 @@ internal static class Updates
     }
 
     // Pin both files to the same tag, even if a new release arrives during download.
-    internal static async Task<byte[]> Download(Version version)
+    internal static async Task<byte[]> Download(Version version,CancellationToken cancel=default,IProgress<string>? progress=null)
     {
+        cancel.ThrowIfCancellationRequested();
         string url="https://github.com/Ecigarette233/MyCalender/releases/download/"+Tag(version)+"/"+Package;
         using var client=new HttpClient(new HttpClientHandler { AllowAutoRedirect=false }) {
             Timeout=TimeSpan.FromSeconds(30),MaxResponseContentBufferSize=16*1024*1024 };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("MyCalender/"+Current);
         async Task<byte[]> Fetch(string address)
         {
-            using var response=await client.GetAsync(address).ConfigureAwait(false);
+            using var response=await client.GetAsync(address,cancel).ConfigureAwait(false);
             if(response.IsSuccessStatusCode) return await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
             var next=response.Headers.Location;
             if ((int)response.StatusCode is <300 or >=400 || next is not { IsAbsoluteUri:true, Scheme:"https" }
                 || next.Host is not ("release-assets.githubusercontent.com" or "objects.githubusercontent.com"))
                 throw new IOException("未能从 GitHub 获取更新文件。");
-            return await client.GetByteArrayAsync(next).ConfigureAwait(false);
+            using var redirected=await client.GetAsync(next,cancel).ConfigureAwait(false);
+            redirected.EnsureSuccessStatusCode();
+            return await redirected.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
         }
         string checksum=Encoding.ASCII.GetString(await Fetch(url+".sha256").ConfigureAwait(false));
         byte[] bytes=await Fetch(url).ConfigureAwait(false);
+        cancel.ThrowIfCancellationRequested();
+        progress?.Report("正在校验安装包…");
         Verify(bytes,checksum);
         return bytes;
     }
