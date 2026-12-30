@@ -4,6 +4,8 @@ using System.Linq;
 
 namespace MyCalender;
 
+internal sealed record SearchHit(Guid Id, DateTime Date, string Title);
+
 // A snapshot shares immutable tasks with the agenda. Never expand an unbounded series.
 internal sealed class TaskIndex
 {
@@ -22,6 +24,25 @@ internal sealed class TaskIndex
 
     public IEnumerable<Todo> OnDay(DateTime day) => series.Length == 0 ? singles[day] :
         singles[day].Concat(series.Where(t => t.Occurs(day,holidays)));
+
+    public IEnumerable<SearchHit> SearchRows(IEnumerable<DateTime> visible)
+    {
+        foreach(var group in singles)
+            foreach(var task in group) yield return new(task.Id,task.Date,task.Title);
+        foreach(var task in series)
+        {
+            bool shown=false;
+            foreach(var day in visible)
+            {
+                if(!task.Occurs(day,holidays)) continue;
+                shown=true;
+                yield return new(task.Id,day,task.Title);
+            }
+            // Keep off-screen series searchable, including those whose first day was skipped.
+            if(!shown && task.NextOccurrence(task.Date,holidays) is DateTime first)
+                yield return new(task.Id,first,task.Title);
+        }
+    }
 
     public IEnumerable<DateTime> ChangedDays(TaskIndex previous, IEnumerable<DateTime> visible)
     {

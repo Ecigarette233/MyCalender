@@ -273,7 +273,7 @@ public partial class MainWindow
             {
                 var button=Button(name,()=>{
                     if(month==monthly) return;
-                    prefs.View=monthly ? 1 : 2;
+                    prefs.View=monthly ? monthView : weekView;
                     Apply();
                     Open(page);
                 });
@@ -441,7 +441,8 @@ public partial class MainWindow
         {
             Section("启动与提醒");
             Flag("启动软件时检查 GitHub 更新",prefs.CheckUpdates,v=>prefs.CheckUpdates=v);
-            Flag("启动或跨天时顺延未完成的单次任务",prefs.Rollover,v=>prefs.Rollover=v);
+            Flag("启动或跨天时自动顺延逾期任务",prefs.Rollover,v=>prefs.Rollover=v);
+            Describe("仅顺延逾期未完成的单次任务，倒数日除外。也可在主菜单手动顺延。");
             Flag("本机提醒",prefs.Reminders,v=>prefs.Reminders=v);
             Describe("请保持日历运行并允许 Windows 通知。隐藏日历内容时暂停提醒。");
             Section("数据管理");
@@ -520,6 +521,7 @@ public partial class MainWindow
         {
             if (MessageBox.Show(window,"重置外观和行为设置？","MyCalender",MessageBoxButton.YesNo)!=MessageBoxResult.Yes) return;
             prefs=new Settings { Left=Left,Top=Top,Width=ActualWidth,Height=ActualHeight,Layouts=prefs.Layouts };
+            weekView=2;
             ApplySettings();
             DelaySettings();
             Open(page);

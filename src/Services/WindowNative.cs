@@ -69,15 +69,18 @@ public partial class MainWindow
     [DllImport("user32.dll")]
     private static extern bool SetWindowCompositionAttribute(nint window, ref CompositionData data);
 
+    private bool blurApplied;
     private void ApplyBlur()
     {
+        if(blurApplied==prefs.Blur) return;
         var policy = new AccentPolicy { State = prefs.Blur ? 3 : 0 };
         var data = new CompositionData { Attribute = 19, Size = Marshal.SizeOf<AccentPolicy>() };
         data.Data = Marshal.AllocHGlobal(data.Size);
         try
         {
             Marshal.StructureToPtr(policy, data.Data, false);
-            SetWindowCompositionAttribute(new WindowInteropHelper(this).Handle, ref data);
+            if(SetWindowCompositionAttribute(new WindowInteropHelper(this).Handle, ref data))
+                blurApplied=prefs.Blur;
         }
         catch (EntryPointNotFoundException) { prefs.Blur = false; }
         finally { Marshal.FreeHGlobal(data.Data); }

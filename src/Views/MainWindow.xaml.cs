@@ -328,8 +328,9 @@ public partial class MainWindow : Window
     }
 
     private void GoToday(object? sender, RoutedEventArgs? e) => Navigate(Dates.Today);
-    private void ToMonth(object sender, RoutedEventArgs e) { if(prefs.View!=1) SwitchView(1); }
-    private void ToWeek(object sender, RoutedEventArgs e) { if(prefs.View!=2) SwitchView(2); }
+    private int monthView=1,weekView=2;
+    private void ToMonth(object sender, RoutedEventArgs e) { if(prefs.View>=2) SwitchView(monthView); }
+    private void ToWeek(object sender, RoutedEventArgs e) { if(prefs.View<2) SwitchView(weekView); }
     private void SwitchView(int view)
     {
         prefs.View = view;
@@ -339,21 +340,19 @@ public partial class MainWindow : Window
     private void PrevClick(object sender, RoutedEventArgs e) => Step(-1);
     private void NextClick(object sender, RoutedEventArgs e) => Step(1);
     private void Step(int delta) => Navigate(prefs.View == 1 ? focus.AddMonths(delta) :
-        focus.AddDays(delta * (prefs.View == 3 ? 1 : 7)));
+        focus.AddDays(delta * (prefs.View == 3 ? 1 : 7)),paging:true);
 
-    private void Navigate(DateTime date)
+    private void Navigate(DateTime date,bool paging=false)
     {
         if (date.Year is < 1901 or > 2199) return;
         headingDelay?.Stop();
         focus = date;
-        Render();
+        Render(paging);
     }
 
     private void ShowSavedDate(DateTime day)
     {
-        if(day==focus || (prefs.View==0 && cells.ContainsKey(day))) return;
-        if(prefs.View==1 && day.Year==focus.Year && day.Month==focus.Month) focus=day;
-        else Navigate(day);
+        if(day!=focus && !cells.ContainsKey(day)) Navigate(day);
     }
 
     private void Keys(object sender, KeyEventArgs e)

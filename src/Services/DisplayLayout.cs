@@ -32,10 +32,11 @@ internal readonly record struct Placement(string Screen,double WorkWidth,double 
         // Preserve the relative distance between the two possible edge positions.
         static double Offset(double value,double before,double after) =>
             after<=0 ? 0 : before<=0 ? after/2 : Math.Max(0,Math.Min(1,value/before))*after;
-        double x=Offset(X,WorkWidth-Width,w-width);
-        double y=Offset(Y,WorkHeight-Height,h-height);
-        return new Rect(Math.Round(target.Work.X+x*target.Scale),Math.Round(target.Work.Y+y*target.Scale),
-            Math.Round(width*target.Scale),Math.Round(height*target.Scale));
+        // Anchor in the remaining whole pixels so rounding cannot leave a gap or overhang.
+        double pw=Math.Round(width*target.Scale),ph=Math.Round(height*target.Scale);
+        double left=Math.Round(Offset(X,WorkWidth-Width,target.Work.Width-pw));
+        double top=Math.Round(Offset(Y,WorkHeight-Height,target.Work.Height-ph));
+        return new Rect(target.Work.X+left,target.Work.Y+top,pw,ph);
     }
 }
 

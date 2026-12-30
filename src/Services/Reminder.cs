@@ -19,9 +19,7 @@ public partial class MainWindow
             Render();
             UpdateGoals();
         }
-        if ((startup || newDay) && prefs.Rollover && agenda.Tasks.Any(Overdue))
-            Commit(agenda with { Tasks=agenda.Tasks.Select(t=>Overdue(t) ? t with {Date=today} : t).ToList() });
-        bool Overdue(Todo t) => t.Date<today && !t.Done && t.Repeat==Repeat.None && !t.Countdown;
+        if ((startup || newDay) && prefs.Rollover) RollOverdue();
         if (prefs.Reminders && !privateMode)
         {
             var due=Upcoming().Where(t=>t.When>lastCheck && t.When<=now).Select(t=>t.Title).ToArray();

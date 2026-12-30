@@ -29,6 +29,7 @@ public partial class MainWindow
         Command("\uE787","选择日期",()=>PickDate(sender,args));
         Command("\uE8D1","回到今天",()=>Navigate(Dates.Today),focus!=Dates.Today,"Home");
         menu.Items.Add(new Separator());
+        Command("\uE823","顺延逾期任务到今天",ConfirmRollover,!privateMode && agenda.Tasks.Any(Overdue));
         Command("\uE7A7","撤销",Undo,history.Count>0,"Ctrl+Z");
         Command("\uE7A6","重做",Redo,future.Count>0,"Ctrl+Y");
         menu.Items.Add(new Separator());
@@ -55,6 +56,18 @@ public partial class MainWindow
         return menu;
     }
 
+    private void ConfirmRollover()
+    {
+        if(privateMode || !SaveNote()) return;
+        var target=today;
+        int count=agenda.Tasks.Count(Overdue);
+        if(count==0) return;
+        string message=$"将 {count} 项逾期未完成的任务顺延到今天（{target:M月d日}）？\n\n保留原时间和提醒。重复任务和倒数日不变。可按 Ctrl+Z 撤销。";
+        if(MessageBox.Show(this,message,"顺延逾期任务",MessageBoxButton.OKCancel,
+            MessageBoxImage.Question,MessageBoxResult.Cancel)==MessageBoxResult.OK &&
+            target==today && target==Dates.Today && RollOverdue()) ShowSavedDate(target);
+    }
+
     private void PickDate(object sender,RoutedEventArgs args)
     {
         var window=Sheet(this,"选择日期",295,268);
@@ -75,6 +88,13 @@ public partial class MainWindow
         var input=new TextBox { Margin=new Thickness(0,0,0,10) };
         DockPanel.SetDock(input,Dock.Top);
         frame.Children.Add(input);
+        if(agenda.Tasks.Any(t=>t.Repeat!=Repeat.None))
+        {
+            var hint=Label("重复任务按当前视图逐日列出，视图外的系列只列首次。",12,Muted);
+            hint.Margin=new Thickness(0,0,0,8);
+            DockPanel.SetDock(hint,Dock.Top);
+            frame.Children.Add(hint);
+        }
         var results=new ListBox { Background=System.Windows.Media.Brushes.Transparent, BorderThickness=new Thickness(0),
             HorizontalContentAlignment=HorizontalAlignment.Stretch,ItemTemplate=(DataTemplate)window.FindResource("SearchRow") };
         ScrollViewer.SetHorizontalScrollBarVisibility(results,ScrollBarVisibility.Disabled);
@@ -83,13 +103,14 @@ public partial class MainWindow
         frame.Children.Add(new Grid { Children={results,empty} });
         results.AddHandler(System.Windows.Controls.Button.ClickEvent,new RoutedEventHandler((_,e)=>
         {
-            if(e.OriginalSource is not Button { DataContext: Todo task }) return;
+            if(e.OriginalSource is not Button { DataContext: SearchHit task }) return;
             window.Close();
             Navigate(task.Date);
+            UpdateLayout();
             cells.TryGetValue(task.Date,out var cell);
             Edit(task.Date,cell,task.Id);
         }));
-        var ordered=agenda.Tasks.OrderBy(t=>t.Date).ToArray();
+        var ordered=index.SearchRows(cells.Keys).OrderBy(t=>t.Date).ToArray();
         void ShowResults()
         {
             string query=input.Text.Trim();

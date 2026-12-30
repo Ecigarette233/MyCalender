@@ -21,18 +21,8 @@ public partial class MainWindow
         foreach(var goal in agenda.Goals) yield return goal;
         foreach(var task in agenda.Tasks.Where(t=>t.Countdown && (t.Repeat!=Repeat.None || !t.Done)))
         {
-            var date=task.Date;
-            if(task.Repeat!=Repeat.None)
-            {
-                if(date<today) date=today;
-                var end=new DateTime(2199,12,31);
-                if(task.Until is DateTime until && until<end) end=until;
-                if(task.Repeat==Repeat.Study && (end-task.Date).Days>30) end=task.Date.AddDays(30);
-                while(date<=end && (!task.Occurs(date,holidays) || task.Finished(date)))
-                    date=date.AddDays(1);
-                if(date>end) continue;
-            }
-            yield return new Goal(task.Id,date,task.Title,task.Card ?? new CardStyle());
+            var date=task.Repeat==Repeat.None ? task.Date : task.NextOccurrence(today,holidays,unfinished:true);
+            if(date.HasValue) yield return new Goal(task.Id,date.Value,task.Title,task.Card ?? new CardStyle());
         }
     }
 

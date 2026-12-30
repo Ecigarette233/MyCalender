@@ -14,16 +14,18 @@ namespace MyCalender;
 public partial class MainWindow
 {
     private readonly Dictionary<DateTime,Border> cells = [];
-    private readonly Dictionary<int,SolidColorBrush> inks = [];
+    private readonly SolidColorBrush?[] inks = new SolidColorBrush?[Palette.Length];
     private readonly CultureInfo language = CultureInfo.GetCultureInfo("zh-CN");
     private bool privateMode,hideCompleted;
-    private SolidColorBrush glass = Paint("#16212C",.39);
+    private SolidColorBrush glass = null!;
     private SolidColorBrush foreground = Brushes.White;
     private DateTime visibleStart,visibleEnd;
     private IEnumerable<Todo> OnDay(DateTime day) => index.OnDay(day);
 
-    private void Render()
+    private void Render(bool paging=false)
     {
+        if(prefs.View<2) monthView=prefs.View;
+        else weekView=prefs.View;
         var layout = Dates.Layout(focus, prefs);
         int rows = layout.GetLength(0), columns = layout.GetLength(1);
         visibleStart=layout[0,0];
@@ -32,37 +34,47 @@ public partial class MainWindow
         bool teaching=prefs.TeachingWeeks && prefs.Semester!=null;
         bool showWeek = (prefs.WeekNumbers || teaching) && prefs.View != 3;
         int offset = showWeek ? 1 : 0;
-        glass = new SolidColorBrush((Color)ColorConverter.ConvertFromString(prefs.Background)) { Opacity=Math.Max(.004,prefs.Shade/100.0) };
-        foreground = Paint(prefs.Text);
-        inks.Clear();
-        for (int i=0;i<Palette.Length;i++) inks[i] = i == 0 ? foreground : Paint(Palette[i]);
-        Bar.Background = glass;
-        foreach (var button in ControlsInBar()) button.Foreground = foreground;
-        System.Windows.Documents.TextElement.SetFontFamily(Days,new FontFamily(prefs.Font));
-        Days.Effect = prefs.Shadow ? new DropShadowEffect { BlurRadius=10,ShadowDepth=2,Opacity=.35 } : null;
-        cells.Clear();
-        Days.Children.Clear();
-        Days.ColumnDefinitions.Clear();
-        Days.RowDefinitions.Clear();
-        hairline = 1 / VisualTreeHelper.GetDpi(this).DpiScaleX;
-        // A fractional header offset can round alternating grid gaps to zero and two pixels.
-        GridLength Snapped(double value) => new(Math.Round(value/hairline)*hairline);
-        Days.RowDefinitions.Add(new RowDefinition { Height = Snapped(25) });
-        var weekWidth=Snapped(showWeek ? (teaching ? 40 : 32) : 0);
-        if (showWeek) Days.ColumnDefinitions.Add(new ColumnDefinition { Width=weekWidth });
-        Bar.Margin=new Thickness(weekWidth.Value+CellMargin(offset,0).Left,0,0,4);
-        UpdateHeader();
-        for (int c=0;c<columns;c++) Days.ColumnDefinitions.Add(new ColumnDefinition());
-        for (int c=0;c<columns;c++)
+        if(!paging)
         {
-            var name = layout[0,c].ToString(columns > 7 ? "ddd" : "dddd",language);
-            var caption=Caption(name,12,c+offset,0);
-            if(layout[0,c].DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) caption.Child.Opacity=.78;
-            Add(Days,caption,c+offset);
+            glass = new SolidColorBrush((Color)ColorConverter.ConvertFromString(prefs.Background)) { Opacity=Math.Max(.004,prefs.Shade/100.0) };
+            inks[0] = foreground = Paint(prefs.Text);
+            Bar.Background = glass;
+            foreach (var button in ControlsInBar()) button.Foreground = foreground;
+            System.Windows.Documents.TextElement.SetFontFamily(Days,new FontFamily(prefs.Font));
+            Days.Effect = prefs.Shadow ? new DropShadowEffect { BlurRadius=10,ShadowDepth=2,Opacity=.35 } : null;
         }
+        // Only consecutive floating pages share dates with unchanged styling and event targets.
+        var previous=paging && prefs.View is 0 or 3 ? new Dictionary<DateTime,Border>(cells) : null;
+        cells.Clear();
+        // The first children are weekday captions. Only the sliding day view shifts them on paging.
+        if(paging && prefs.View!=3 && Days.ColumnDefinitions.Count==columns+offset)
+            Days.Children.RemoveRange(columns,Days.Children.Count-columns);
+        else
+        {
+            Days.Children.Clear();
+            Days.ColumnDefinitions.Clear();
+            Days.RowDefinitions.Clear();
+            hairline = 1 / VisualTreeHelper.GetDpi(this).DpiScaleX;
+            // A fractional header offset can round alternating grid gaps to zero and two pixels.
+            GridLength Snapped(double value) => new(Math.Round(value/hairline)*hairline);
+            Days.RowDefinitions.Add(new RowDefinition { Height = Snapped(25) });
+            var weekWidth=Snapped(showWeek ? (teaching ? 40 : 32) : 0);
+            if (showWeek) Days.ColumnDefinitions.Add(new ColumnDefinition { Width=weekWidth });
+            Bar.Margin=new Thickness(weekWidth.Value+CellMargin(offset,0).Left,0,0,4);
+            for (int c=0;c<columns;c++)
+            {
+                Days.ColumnDefinitions.Add(new ColumnDefinition());
+                var name = layout[0,c].ToString(columns > 7 ? "ddd" : "dddd",language);
+                var caption=Caption(name,12,c+offset,0);
+                if(layout[0,c].DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) caption.Child.Opacity=.78;
+                Add(Days,caption,c+offset);
+            }
+        }
+        UpdateHeader();
+        while(Days.RowDefinitions.Count>rows+1) Days.RowDefinitions.RemoveAt(rows+1);
+        while(Days.RowDefinitions.Count<rows+1) Days.RowDefinitions.Add(new RowDefinition());
         for (int r=0;r<rows;r++)
         {
-            Days.RowDefinitions.Add(new RowDefinition());
             if (showWeek)
             {
                 var start=layout[r,0];
@@ -95,13 +107,24 @@ public partial class MainWindow
                     }
                     continue;
                 }
+                if(previous!=null && previous.TryGetValue(date,out var existing))
+                {
+                    existing.Margin=CellMargin(c+offset,r+1);
+                    cells.Add(date,existing);
+                    Add(Days,existing,c+offset,r+1);
+                    continue;
+                }
                 var cell = NewCell(date,c+offset,r+1);
                 cells.Add(date,cell);
                 Add(Days,cell,c+offset,r+1);
                 Fill(cell,date);
             }
         }
-        if (prefs.Online) Dispatcher.InvokeAsync(RefreshHolidays,System.Windows.Threading.DispatcherPriority.Background);
+        if (prefs.Online && !refreshQueued)
+        {
+            refreshQueued=true;
+            Dispatcher.InvokeAsync(()=>{refreshQueued=false; RefreshHolidays();},System.Windows.Threading.DispatcherPriority.Background);
+        }
     }
 
     private void UpdateHeader()
@@ -124,7 +147,7 @@ public partial class MainWindow
         else
         {
             Heading.Content=full && (focus.Year!=today.Year || focus.Month!=today.Month)
-                ? focus.ToString("yyyy年M月",language) : (full ? today : focus).ToString(compact ? "M月d日 ddd" : "yyyy年M月d日  dddd",language);
+                ? focus.ToString("yyyy年M月",language) : focus.ToString(compact ? "M月d日 ddd" : "yyyy年M月d日  dddd",language);
             Heading.ToolTip="单击选择日期 · 双击回到今天";
         }
         PrevPage.ToolTip=prefs.View switch { 1=>"上个月  Page Up",3=>"前一天  Page Up",_=>"上一周  Page Up" };
@@ -149,6 +172,7 @@ public partial class MainWindow
         }
     }
 
+    private bool refreshQueued;
     private void RefreshHolidays()
     {
         if (!closing && prefs.Online && (prefs.Holidays || index.UsesWorkdays))
@@ -254,7 +278,7 @@ public partial class MainWindow
         }
         header.VerticalAlignment=VerticalAlignment.Top;
         cell.Child=header;
-        if (privateMode) return;
+        if (privateMode || agenda.Tasks.Count==0) return;
         var tasks = OnDay(day).Where(t=>(prefs.ShowDone && !hideCompleted) || !t.Finished(day));
         if (prefs.Sink) tasks = tasks.OrderBy(t=>t.Finished(day));
         StackPanel? list=null;
@@ -292,7 +316,7 @@ public partial class MainWindow
         }
         string time = task.Time is TimeSpan at ? at.ToString(@"hh\:mm") + " " : "";
         var text = Label(Prefix(index)+(done && prefs.DoneMark ? "✓ " : "")+time+task.Title,
-            prefs.Size,task.Ink == null ? inks[task.Color] : Paint(task.Ink));
+            prefs.Size,task.Ink == null ? (inks[task.Color] ??= Paint(Palette[task.Color])) : Paint(task.Ink));
         text.TextWrapping = prefs.OneLine ? TextWrapping.NoWrap : TextWrapping.Wrap;
         text.FontWeight = task.Bold ? FontWeights.Bold : FontWeights.Normal;
         if (done && prefs.Strike) text.TextDecorations = TextDecorations.Strikethrough;

@@ -79,8 +79,9 @@ internal static class Updates
             redirected.EnsureSuccessStatusCode();
             return await redirected.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
         }
-        string checksum=Encoding.ASCII.GetString(await Fetch(url+".sha256").ConfigureAwait(false));
-        byte[] bytes=await Fetch(url).ConfigureAwait(false);
+        var files=await Task.WhenAll(Fetch(url+".sha256"),Fetch(url)).ConfigureAwait(false);
+        string checksum=Encoding.ASCII.GetString(files[0]);
+        byte[] bytes=files[1];
         cancel.ThrowIfCancellationRequested();
         progress?.Report("正在校验安装包…");
         Verify(bytes,checksum);

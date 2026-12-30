@@ -17,6 +17,9 @@ public partial class MainWindow
         var monitor=new Display("desk",new Rect(-2560,-360,2560,1440),new Rect(-2560,-360,2560,1400),96,false);
         Display[] extended=[laptop,monitor];
         var minimum=new Size(460,360);
+        var odd=laptop with { Work=new Rect(0,0,1001,777) };
+        var edge=odd.Capture(699.5,610.5,201,111).Fit(odd,new Size(160,96),false);
+        Check(edge.BottomRight==odd.Work.BottomRight,"fractional DPI rounding keeps widgets inside the work area");
         var settings=new Settings();
         var dual=DisplayLayout.Select(settings.Layouts,extended);
         var calendar=monitor.Capture(-2432,-290,2304,1260);

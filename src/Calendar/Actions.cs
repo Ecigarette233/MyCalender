@@ -76,6 +76,16 @@ public partial class MainWindow
 
     private static Todo Skip(Todo item, DateTime date) => item with { Skipped = [..item.Skipped,date] };
 
+    private bool Overdue(Todo task) =>
+        task.Date<today && !task.Done && task.Repeat==Repeat.None && !task.Countdown;
+
+    private bool RollOverdue()
+    {
+        if(!agenda.Tasks.Any(Overdue)) return false;
+        var tasks=agenda.Tasks.Select(t=>Overdue(t) ? t with { Date=today } : t).ToList();
+        return Commit(agenda with { Tasks=tasks });
+    }
+
     // Both the day editor and the task menu remove one occurrence by default.
     private static void RemoveTask(List<Todo> tasks,int index,DateTime day,bool series=false)
     {

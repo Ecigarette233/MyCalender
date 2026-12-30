@@ -108,6 +108,16 @@ internal sealed record Todo(DateTime Date, string Title, int Color = 0, bool Don
         };
     }
 
+    public DateTime? NextOccurrence(DateTime from,HolidayCalendar holidays,bool unfinished=false)
+    {
+        var end=new DateTime(2199,12,31);
+        if(Until is DateTime until && until<end) end=until;
+        if(Repeat==Repeat.Study && (end-Date).Days>30) end=Date.AddDays(30);
+        for(var day=from<Date ? Date : from;day<=end;day=day.AddDays(1))
+            if(Occurs(day,holidays) && (!unfinished || !Finished(day))) return day;
+        return null;
+    }
+
     public Todo Toggle(DateTime day) => Repeat == Repeat.None ? this with { Done = !Done } :
         this with { Completed = Finished(day) ? Completed.Where(d => d != day).ToArray() : [.. Completed, day] };
 

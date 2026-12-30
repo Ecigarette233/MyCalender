@@ -62,10 +62,16 @@ internal static class Checks
         if(benchmark)
         {
             window.ContentRendered+=(_,_)=>{
-                var elapsed=DateTime.Now-System.Diagnostics.Process.GetCurrentProcess().StartTime;
+                using var process=System.Diagnostics.Process.GetCurrentProcess();
+                var elapsed=DateTime.Now-process.StartTime;
                 Console.WriteLine("First render (ms): "+(int)elapsed.TotalMilliseconds);
                 window.MeasureNavigation();
-                app.Shutdown();
+                window.Dispatcher.InvokeAsync(()=>{
+                    using var sample=System.Diagnostics.Process.GetCurrentProcess();
+                    Console.WriteLine("Private bytes (MiB): "+sample.PrivateMemorySize64/1048576d);
+                    Console.WriteLine("Working set (MiB): "+sample.WorkingSet64/1048576d);
+                    app.Shutdown();
+                },DispatcherPriority.ApplicationIdle);
             };
             app.Run(window);
             return;
@@ -80,11 +86,18 @@ public partial class MainWindow
 {
     internal void MeasureNavigation()
     {
-        Step(1);
-        UpdateLayout();
-        var timer=System.Diagnostics.Stopwatch.StartNew();
-        for(int i=0;i<40;i++) { Step(i%2==0 ? -1 : 1); UpdateLayout(); }
-        Console.WriteLine("Page layout (ms): "+timer.Elapsed.TotalMilliseconds/40);
+        Measure("Full");
+        prefs.View=0;
+        Render();
+        Measure("Floating");
+        void Measure(string mode)
+        {
+            Step(1);
+            UpdateLayout();
+            var timer=System.Diagnostics.Stopwatch.StartNew();
+            for(int i=0;i<40;i++) { Step(i%2==0 ? -1 : 1); UpdateLayout(); }
+            Console.WriteLine(mode+" page layout (ms): "+timer.Elapsed.TotalMilliseconds/40);
+        }
     }
 
     private static void Check(bool ok,string test)
@@ -265,6 +278,7 @@ public partial class MainWindow
         CheckDesktopLayer();
         Dispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);
         Check(tray?.Text=="MyCalender","tray tooltip");
+        CheckMaintenance();
         const string stable="""{"tag_name":"v1.10","draft":false,"prerelease":false}""";
         Check(Updates.Tag(new Version(1,1,0))=="v1.1" && Updates.Tag(new Version(1,1,1))=="v1.1.1" &&
               Updates.StableVersion(stable)>new Version(1,9,9) &&
@@ -658,7 +672,10 @@ public partial class MainWindow
                     "weekday-only range ends on Friday");
                 prefs.Sunday=prefs.WeekdaysOnly=false;
                 Step(1);
+                var retained=cells[today];
                 Step(1);
+                Check(cells[today]==retained && Grid.GetRow(retained)==1 && retained.Margin.Top==4,
+                    "floating page reuses matching cells with correct row and top gap");
                 Check(cells.Keys.Min()==new DateTime(2026,12,21) && cells.Keys.Max()==new DateTime(2027,1,24)
                     && Heading.Content.ToString()=="2027年1月" && Heading.ToolTip.ToString().StartsWith("2026.12.21 – 2027.01.24"),
                     "floating month shows central month and retains exact range on hover");
@@ -1172,6 +1189,59 @@ public partial class MainWindow
             Check(Below(),"tray restore stays below another window");
         }
         finally { other.Close(); }
+    }
+
+    private void CheckMaintenance()
+    {
+        var start=new DateTime(2028,2,28);
+        var series=new Todo(start,"阅读") { Repeat=Repeat.Daily,Skipped=[start],Until=start.AddDays(3) };
+        var search=new TaskIndex([series],holidays);
+        var hits=search.SearchRows(Enumerable.Range(0,5).Select(i=>start.AddDays(i))).ToArray();
+        Check(hits.All(h=>h.Id==series.Id) && hits.Select(h=>h.Date).SequenceEqual(
+            new[]{new DateTime(2028,2,29),new DateTime(2028,3,1),new DateTime(2028,3,2)}),
+            "search expands visible occurrences across leap day and respects skipped dates and end date");
+        Check(search.SearchRows([start.AddDays(12)]).Single().Date==start.AddDays(1),
+            "off-screen series opens on first actual occurrence");
+
+        var past=today.AddDays(-3);
+        var timed=new Todo(past,"复习") { Time=new TimeSpan(23,45,0),Lead=10,Ink="#112233",Bold=true };
+        var second=new Todo(past.AddDays(1),"写作");
+        var mixed=agenda with { Tasks=[timed,second,new Todo(past,"已完成",Done:true),
+            new Todo(past,"每天"){Repeat=Repeat.Daily},new Todo(past,"目标"){Countdown=true},
+            new Todo(today,"今天"),new Todo(today.AddDays(1),"明天")] };
+        bool Enabled()=>MainMenu(MenuButton,new RoutedEventArgs()).Items.OfType<MenuItem>()
+            .Single(m=>Equals(m.Header,"顺延逾期任务到今天")).IsEnabled;
+        Commit(mixed);
+        Check(Enabled() && RollOverdue() && agenda.Tasks[0]==(timed with { Date=today }) &&
+            agenda.Tasks[1]==(second with { Date=today }) && agenda.Tasks.Skip(2).SequenceEqual(mixed.Tasks.Skip(2)),
+            "manual rollover only moves overdue unfinished single tasks and preserves metadata");
+        Check(!Enabled() && !RollOverdue(),"rollover with nothing due is disabled and does not create history");
+        Undo();
+        Check(agenda==mixed && Storage.Parse<Agenda>(Storage.Items).Tasks[0].Date==past,"undo entire rollover on disk");
+        Redo();
+        Check(Storage.Parse<Agenda>(Storage.Items).Tasks.Take(2).All(t=>t.Date==today),"redo entire rollover");
+        Undo();
+        Undo();
+        future.Clear();
+
+        Navigate(today);
+        ShowSavedDate(cells.Keys.First(d=>d!=today && d.Month==today.Month));
+        Click(this,"周视图");
+        Check(focus==today && cells.ContainsKey(today),"editing a visible day keeps the week navigation anchor");
+        SwitchView(0);
+        Click(this,"周视图");
+        Click(this,"月视图");
+        Check(prefs.View==0 && focus==today,"switching back restores floating month");
+        SwitchView(1);
+        Navigate(new DateTime(2021,2,1));
+        var monday=Days.Children[0];
+        for(int i=0;i<3;i++) Step(1);
+        Check(Days.RowDefinitions.Count==7 && cells.Count==31 && monday==Days.Children[0],
+            "month paging expands to six weeks without rebuilding weekday captions");
+        for(int i=0;i<3;i++) Step(-1);
+        Check(Days.RowDefinitions.Count==5 && cells.Count==28 && monday==Days.Children[0],
+            "month paging shrinks back to four weeks");
+        Navigate(today);
     }
 
     private void CheckNewFeatures(DateTime day)
