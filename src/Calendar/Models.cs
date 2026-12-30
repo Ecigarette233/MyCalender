@@ -6,6 +6,8 @@ using System.Text.Json.Serialization;
 
 namespace MyCalender;
 
+internal enum AiPermission { ReadOnly, Confirm, Automatic }
+
 internal sealed record Settings
 {
     public List<DisplayLayout> Layouts { get; set; } = [];
@@ -69,6 +71,8 @@ internal sealed record Settings
     public double? NoteTop { get; set; }
     public bool Reminders { get; set; } = true;
     public bool Rollover { get; set; }
+    public bool AiAccess { get; set; } = true;
+    public AiPermission AiDefault { get; set; } = AiPermission.Confirm;
 }
 
 internal enum Repeat { None, Daily, Weekly, Monthly, Yearly, Weekdays, Workdays, Study }

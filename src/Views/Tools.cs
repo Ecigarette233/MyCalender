@@ -38,7 +38,7 @@ public partial class MainWindow
             Command("\uE71C",hideCompleted ? "恢复显示已完成任务" : "暂时隐藏已完成任务",
                 ()=>{hideCompleted=!hideCompleted;Render();});
         Command(privateMode ? "\uE890" : "\uED1A",privateMode ? "显示日历内容" : "隐藏日历内容",
-            ()=>{if(!SaveNote())return;privateMode=!privateMode;ApplySettings();});
+            ()=>{if(!SaveNote())return;privateMode=!privateMode;StartAi();ApplySettings();});
         menu.Items.Add(new Separator());
         var archive=new MenuItem { Header="存档与打印", Icon=Icon("\uE8B7") };
         MenuItem(archive,"导出存档",()=>Export(this));
@@ -130,7 +130,7 @@ public partial class MainWindow
         if (!SaveNote()) return;
         using var picker=new System.Windows.Forms.FolderBrowserDialog { Description="选择空的数据目录，原目录保留为备份" };
         if (picker.ShowDialog()!=System.Windows.Forms.DialogResult.OK) return;
-        try {Storage.Relocate(picker.SelectedPath,agenda,prefs,history.Concat(future).ToArray());}
+        try {Storage.Relocate(picker.SelectedPath,agenda,prefs,history.Concat(future).ToArray());StartAi();}
         catch(Exception e) {MessageBox.Show(owner,e.Message,"迁移未完成");}
     }
 
@@ -160,7 +160,7 @@ public partial class MainWindow
             var incoming=NoteImages.Import(dialog.FileName,a=>MessageBox.Show(owner,
                 $"用存档中的 {a.Tasks.Count} 条任务、{a.Notes.Count} 张便签、{NoteImages.Ids(a).Count()} 张图片、{a.Goals.Count} 个独立倒数日、{a.Templates.Count} 个模板和日期底色替换当前内容？可用 Ctrl+Z 撤销。",
                 "导入存档",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes);
-            if(incoming!=null) Commit(incoming);
+            if(incoming!=null && Commit(incoming)) StartAi();
         }
         catch(Exception e) { MessageBox.Show(owner,e.Message,"无法读取备份"); }
     }

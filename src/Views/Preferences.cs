@@ -445,6 +445,18 @@ public partial class MainWindow
             Describe("仅顺延逾期未完成的单次任务，倒数日除外。也可在主菜单手动顺延。");
             Flag("本机提醒",prefs.Reminders,v=>prefs.Reminders=v);
             Describe("请保持日历运行并允许 Windows 通知。隐藏日历内容时暂停提醒。");
+            Section("AI 接入");
+            Flag("允许本机 AI 连接",prefs.AiAccess,v=>{prefs.AiAccess=v;StartAi();Open(page);});
+            if(prefs.AiAccess)
+            {
+                Choice("默认权限",AiModes,(int)prefs.AiDefault,i=>{prefs.AiDefault=(AiPermission)i;StartAi();});
+                var actions=new StackPanel { Orientation=Orientation.Horizontal };
+                actions.Children.Add(Button("复制配置",()=>McpOptions(window)));
+                actions.Children.Add(Button("导出插件",()=>ExportPlugin(window)));
+                actions.Children.Add(Button("断开连接",()=>{StartAi();MessageBox.Show(window,"已撤销所有会话授权。","AI 接入");}));
+                Line("本地 MCP",actions);
+                Describe("每次连接首次使用时授权。自动执行允许直接修改和删除任务。更改默认权限或隐藏日历内容会断开连接。");
+            }
             Section("数据管理");
             Line("数据目录",Button("将数据复制到新文件夹并切换",()=>{ChangeFolder(window);Open(page);}));
             Describe(Storage.Folder);
@@ -521,6 +533,7 @@ public partial class MainWindow
         {
             if (MessageBox.Show(window,"重置外观和行为设置？","MyCalender",MessageBoxButton.YesNo)!=MessageBoxResult.Yes) return;
             prefs=new Settings { Left=Left,Top=Top,Width=ActualWidth,Height=ActualHeight,Layouts=prefs.Layouts };
+            StartAi();
             weekView=2;
             ApplySettings();
             DelaySettings();

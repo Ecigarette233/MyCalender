@@ -79,11 +79,14 @@ public partial class MainWindow
     private bool Overdue(Todo task) =>
         task.Date<today && !task.Done && task.Repeat==Repeat.None && !task.Countdown;
 
+    private Agenda RolledAgenda() => agenda with {
+        Tasks=agenda.Tasks.Select(t=>Overdue(t) ? t with { Date=today } : t).ToList()
+    };
+
     private bool RollOverdue()
     {
         if(!agenda.Tasks.Any(Overdue)) return false;
-        var tasks=agenda.Tasks.Select(t=>Overdue(t) ? t with { Date=today } : t).ToList();
-        return Commit(agenda with { Tasks=tasks });
+        return Commit(RolledAgenda());
     }
 
     // Both the day editor and the task menu remove one occurrence by default.

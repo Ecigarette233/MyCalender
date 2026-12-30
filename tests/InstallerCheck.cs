@@ -70,6 +70,10 @@ internal static class InstallerCheck
         Console.WriteLine("Running instance guard and original data path OK");
         if (setup.Assembly.GetName().Version!=AssemblyName.GetAssemblyName(Path.Combine(program,"MyCalender.exe")).Version)
             throw new Exception("Installer and app versions differ");
+        using(var manifest=typeof(InstallerCheck).Assembly.GetManifestResourceStream("plugin.json"))
+        using(var plugin=System.Text.Json.JsonDocument.Parse(manifest!))
+            if(plugin.RootElement.GetProperty("version").GetString()!=setup.Assembly.GetName().Version!.ToString(3))
+                throw new Exception("Installer and local plugin versions differ");
         if (File.ReadAllText(tasks)!=sample || File.ReadAllText(settings)!=options || File.ReadAllText(Path.Combine(program,"data.path"))!=data)
             throw new Exception("Installer changed the existing data or lost its path");
         var calendar=Storage.Parse<Agenda>(tasks);

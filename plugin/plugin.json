@@ -1,0 +1,17 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "mycalender",
+  "version": "1.5.0",
+  "description": "查询和管理本机 MyCalender 中的任务、文字便签与倒数日。连接时可选仅查看、修改前确认或自动执行。",
+  "license": "MIT",
+  "repository": "https://github.com/Ecigarette233/MyCalender",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "MyCalender",
+        "shortDescription": "管理 Windows 桌面日历",
+        "defaultPrompt": ["查看本周的任务", "把考试安排批量添加到日历"]
+      }
+    }
+  }
+}

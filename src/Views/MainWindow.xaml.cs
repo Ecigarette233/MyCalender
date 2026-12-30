@@ -244,6 +244,7 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        aiPipe?.Dispose();
         clock.Stop();
         headingDelay?.Stop();
         displayDelay.Stop();

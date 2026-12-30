@@ -1,6 +1,6 @@
 # MyCalender
 
-免费开源的 Windows 半透明桌面日历。支持月视图、周视图、任务模板、便签和目标倒数日。
+免费开源的 Windows 半透明桌面日历。支持月视图、周视图、任务模板、便签、目标倒数日和[本地 AI 接入](plugin/README.md)。
 
 [下载最新安装包](https://github.com/Ecigarette233/MyCalender/releases/latest/download/MyCalender-Setup-x64.exe) · [版本记录与 SHA-256 校验值](https://github.com/Ecigarette233/MyCalender/releases) · [开发说明](CONTRIBUTING.md)
 
@@ -9,6 +9,8 @@
 ## 开始使用
 
 适用于 Windows x64，需要 .NET Framework 4.8 或更高版本。安装包未签名。首次安装时，程序和数据各选一个独立的可写文件夹。
+
+**AI 接入（v1.5 起）**　在「日历设置 → 通用 → AI 接入」复制配置或导出本机插件。先打开日历，再连接支持本地 MCP 的客户端。每次连接首次使用时选择「仅查看」「修改前确认」（默认）或「自动执行」。自动执行期间，日历不再逐次询问，可按 Ctrl+Z 撤销修改。
 
 - **任务**　双击日期格内的空白处编辑当天任务，双击任务文字定位到该行。回车新增。多行时 Ctrl+A 全选当天任务，按退格键清空，Ctrl+Enter 保存。重复任务只跳过当天。按 Esc 或点击 Windows 桌面会放弃未保存的更改。拖动改期，按住 Ctrl 拖动复制单次任务。主菜单可暂时隐藏已完成任务。
 - **批量添加**　点击便签左侧的列表加号，选择普通添加或[自定义模板](docs/batch.png)。填写统一日期和时间，点击「应用到全部」后可逐行修改。支持从表格粘贴多行，Ctrl+Z 整批撤销。

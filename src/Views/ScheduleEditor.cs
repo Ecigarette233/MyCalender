@@ -7,7 +7,7 @@ namespace MyCalender;
 
 public partial class MainWindow
 {
-    private static readonly int[] Leads = [-1,0,5,15,30,60,1440];
+    internal static readonly int[] Leads = [-1,0,5,15,30,60,1440];
     private static ComboBox ReminderChoice(int minutes) => new()
     {
         ItemsSource=new[]{"关闭","准时","提前 5 分钟","提前 15 分钟","提前 30 分钟","提前 1 小时","提前 1 天"},

@@ -26,6 +26,11 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if(e.Args is ["--mcp"])
+        {
+            Shutdown(McpPipe.Relay());
+            return;
+        }
         if (e.Args is ["--updated",var id] && Guid.TryParseExact(id,"N",out var token))
             _=Task.Run(()=>Updates.Cleanup(token));
         mutex = new Mutex(true, @"Local\MyCalender.Desktop", out bool first);
@@ -37,8 +42,10 @@ public partial class App : Application
         }
         try
         {
-            MainWindow = CreateMainWindow();
+            var calendar = CreateMainWindow();
+            MainWindow = calendar;
             MainWindow.Show();
+            calendar.Dispatcher.InvokeAsync(calendar.StartAi,System.Windows.Threading.DispatcherPriority.Background);
         }
         catch (Exception error) { StartupFailed(error); }
     }

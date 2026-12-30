@@ -221,6 +221,7 @@ internal static class Storage
                 foreach(var id in layout.Windows.Where(p=>!p.Value.Valid()).Select(p=>p.Key).ToArray())
                     layout.Windows.Remove(id);
             if(s.Semester==null || s.SemesterEnd<s.Semester) s.SemesterEnd=null;
+            if(!Enum.IsDefined(typeof(AiPermission),s.AiDefault)) s.AiDefault=AiPermission.ReadOnly;
             if (s.Width is <=0 or >1000000 || s.Height is <=0 or >1000000 ||
                 Math.Abs(s.Left??0)>1000000 || Math.Abs(s.Top??0)>1000000 ||
                 s.View is < 0 or > 3 || s.Rows is < 1 or > 8 || s.Columns is < 1 or > 14 ||

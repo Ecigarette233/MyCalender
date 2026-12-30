@@ -5,6 +5,8 @@ MyCalender is a Windows desktop process with a WPF UI and a local JSON store. Th
 | Component | Responsibility |
 | --- | --- |
 | `src/App.xaml.cs` | Single instance, startup recovery and main window creation |
+| `src/Ai` | MCP stdio relay, local pipe transport, request validation and calendar operations |
+| `src/Views/AiAccess.cs` and `plugin/plugin.json` | Consent dialogs, client configuration and local plugin export |
 | `src/Calendar/Models.cs` | Settings, date layout, recurrence, tasks, notes and the agenda |
 | `src/Calendar/TaskIndex.cs` | Group single tasks by day, evaluate recurrence on demand and compare visible days |
 | `src/Calendar/Actions.cs` and `CalendarView.cs` | Save changes, undo and redo, render cells, drag and drop |
@@ -18,6 +20,12 @@ MyCalender is a Windows desktop process with a WPF UI and a local JSON store. Th
 | `src/Services` | Local storage, public holiday retrieval, reminder timing and native window behavior |
 | `installer` and `scripts` | Folder validation, deployment and packaging |
 | `tests` | Repeatable desktop and installer checks |
+
+### Local AI access
+
+The MCP client starts the same executable with `--mcp`. This process relays stdio to the running calendar over a local named pipe. Each connection starts without a grant. The first tool call asks the user to choose read-only, confirm each write (default), or automatic execution. A read-only default also blocks elevated grants. Disconnecting revokes all grants.
+
+The calendar validates requests and applies changes through the same commit and undo path as the UI. Automatic execution skips the write preview. It still requires a connection grant and cannot delete an entire recurring series in a single call.
 
 ### Display changes
 

@@ -22,6 +22,7 @@ internal static class Checks
     [STAThread]
     static int Main(string[] args)
     {
+        if(args is ["--mcp"]) return McpPipe.Relay();
         try
         {
             var root=Path.Combine(AppContext.BaseDirectory,"checks",Guid.NewGuid().ToString("N"));
@@ -278,6 +279,7 @@ public partial class MainWindow
         CheckDesktopLayer();
         Dispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);
         Check(tray?.Text=="MyCalender","tray tooltip");
+        CheckAi();
         CheckMaintenance();
         const string stable="""{"tag_name":"v1.10","draft":false,"prerelease":false}""";
         Check(Updates.Tag(new Version(1,1,0))=="v1.1" && Updates.Tag(new Version(1,1,1))=="v1.1.1" &&
@@ -727,6 +729,7 @@ public partial class MainWindow
                 Click(settings,"图片");
                 Check(Has("显示图片") && Has("管理图片") && Has("新图片显示标题栏"),"picture settings");
                 Click(settings,"通用");
+                Check(Has("允许本机 AI 连接") && Has("复制配置") && Has("导出插件") && Has("断开连接"),"local MCP controls");
                 Check(Has("本机提醒") && Has("启动软件时检查 GitHub 更新") && Has("导出存档") && Has("导入存档"),"general settings");
                 Snapshot(settings,"general");
                 Click(settings,"关于");
