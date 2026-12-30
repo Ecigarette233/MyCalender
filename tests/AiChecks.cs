@@ -48,6 +48,8 @@ public partial class MainWindow
             StandardOutputEncoding=Encoding.UTF8,RedirectStandardError=true
         })!;
         using var input=new StreamWriter(bridge.StandardInput.BaseStream,new UTF8Encoding(false)) {AutoFlush=true};
+        // Some Windows hosts prefix redirected standard input with a UTF-8 BOM.
+        if(mode==AiPermission.ReadOnly) input.Write('\uFEFF');
         int serial=0;
         JsonElement Request(string method,object parameters,string? click=null)
         {
@@ -86,7 +88,8 @@ public partial class MainWindow
                 throw new Exception("MCP failed at "+method+(bridge.HasExited ? bridge.StandardError.ReadToEnd() : " timeout"));
             if(click!=null && !clicked) throw new Exception("Missing prompt for "+method+" "+response.Result);
             using var doc=JsonDocument.Parse(response.Result);
-            if(doc.RootElement.GetProperty("id").GetInt32()!=serial) throw new Exception("Mismatched response");
+            if(doc.RootElement.GetProperty("id").ToString()!=serial.ToString() || doc.RootElement.TryGetProperty("error",out _))
+                throw new Exception("Unexpected response to "+method+": "+response.Result);
             return doc.RootElement.GetProperty("result").Clone();
         }
         string Call(string name,object args,string? click=null,bool error=false)

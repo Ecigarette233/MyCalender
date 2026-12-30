@@ -25,6 +25,8 @@ internal sealed class McpSession(Func<bool> connected)
         string Content(string text,bool isError)=>Reply(new {content=new[]{new {type="text",text}},isError});
         try
         {
+            // A redirected Windows stream can start with a UTF-8 byte order mark.
+            if(!initialized && line.Length>0 && line[0]=='\uFEFF') line=line.TrimStart('\uFEFF');
             using var doc=JsonDocument.Parse(line,new JsonDocumentOptions { MaxDepth=20,AllowDuplicateProperties=false });
             var request=doc.RootElement;
             if(request.ValueKind!=JsonValueKind.Object || request.Text("jsonrpc")!="2.0" ||
