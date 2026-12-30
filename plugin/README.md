@@ -1,21 +1,33 @@
 # MyCalender 本地 AI 接入
 
-v1.5 起，日历和连接程序共用 `MyCalender.exe`。安装后默认允许本机客户端请求连接。日历不含大模型，也无需单独下载连接程序。
+日历内置本机 MCP 服务。v1.5.1 起可在「日历设置 → 通用 → AI 接入」点「测试本机」，检查 13 个工具能否被发现。这不会读取日历，也不验证远程账号。连接数统计已握手的本机进程，不能代表云端已授权。
 
-## 首次连接
+## ChatGPT 普通聊天（实验性）
+
+1. 先检查 [ChatGPT 插件](https://chatgpt.com/plugins) 中是否能添加自定义 MCP 服务、选择 Tunnel。需要相应的账号及工作区权限。若无此选项，桌面端的配置也无法在网页端生效。
+2. 按 [OpenAI 安全隧道指南](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels) 创建专用隧道并关联自己的 ChatGPT 工作区。仅使用自己独享的隧道和具有运行权限的密钥，勿与他人共享。拥有隧道使用权的人可能访问同一连接。不要把密钥发到聊天或截图中。
+3. 打开日历的「连接 ChatGPT」。下载并解压 [官方 Windows x64 客户端 v0.0.23](https://github.com/openai/tunnel-client/releases/tag/v0.0.23)。填入隧道 ID 和运行密钥，选择解压后的 `tunnel-client.exe`。日历核对程序摘要，只通过子进程环境传入密钥，不将其写入设置或命令行。
+4. 保持日历运行，在 ChatGPT 插件中添加自定义 MCP 服务，选择同一隧道。核对工具后创建并安装私人插件。新对话中输入 @ 选择插件，试着查询今天的任务。[官方接入步骤](https://developers.openai.com/plugins/deploy/connect-chatgpt)
+5. 点击「停止隧道」结束远程接入。断开全部连接、关闭 AI、隐藏日历内容、更改默认权限或正常退出也会停止隧道。下次连接需要重新输入密钥。若意外退出，请确认隧道进程已停止。
+
+隧道进程运行只代表本机程序已启动。需要通过 ChatGPT 实际调用工具，才能验证网络和账号权限。平台仍可能请求单独确认。
+
+## Codex 和本机客户端
 
 先打开 MyCalender，保持日历内容可见。进入「日历设置 → 通用 → AI 接入」，按客户端选择一种方式。
 
 | 客户端 | 操作 |
 | --- | --- |
-| 已安装 Codex CLI | 选择「复制配置 → Codex CLI · PowerShell」，在 PowerShell 中核对程序路径并运行一次，重新打开 Codex。用 `codex mcp get mycalender` 检查配置。 |
+| Codex 桌面端或已安装 codex.exe | 点击「配置 Codex」，核对程序路径并同意添加或替换 mycalender 条目。重启 Codex 后新建对话。支持自动查找 Microsoft Store 版。 |
+| 手动运行 Codex CLI | 选择「复制配置 → Codex · PowerShell」，在普通 PowerShell 中核对后运行。找不到命令时会尝试查找商店版。 |
+| 支持本机 MCP 的桌面端 | 选择「复制配置 → 桌面端 · 复制程序路径」，在客户端设置中添加 STDIO 服务，参数为 `--mcp`。 |
 | 支持本地 MCP 的 JSON 客户端 | 选择「复制配置 → 通用 MCP · JSON」，把 `mycalender` 条目合并到客户端的 `mcpServers`，保留其他配置。 |
 | 支持手动添加 stdio 服务的客户端 | 命令填安装目录中 `MyCalender.exe` 的完整路径，参数单独填 `--mcp`。 |
 | 支持本地 MCP 插件包的客户端 | 选择「导出插件」。按客户端要求导入 ZIP 或解压并加载包含 `plugin.json`、`mcp.json` 的目录。 |
 
 可先问「查看我这周的任务」。在日历里选择本次连接的权限，点击「允许本次连接」。再试「明天下午三点添加一项阅读任务，提前 15 分钟提醒」。在日历按 Ctrl+Z 可撤销修改，批量添加也能一次撤销。
 
-导出的插件只适用于本机，包含安装路径，可能含 Windows 用户名，请勿公开上传。移动程序后重新生成配置。仓库中的 `plugin.json` 是随程序嵌入的清单，`mcp.json` 由日历按实际安装路径生成。此版本不提供远程网址，未在 ChatGPT 公共目录上架。
+导出的插件只适用于本机，包含安装路径，可能含 Windows 用户名，请勿公开上传。移动程序后重新生成配置。仓库中的 `plugin.json` 是随程序嵌入的清单，`mcp.json` 由日历按实际安装路径生成。此版本未在 ChatGPT 公共目录上架。
 
 ## 权限和数据
 

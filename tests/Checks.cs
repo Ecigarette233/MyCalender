@@ -729,9 +729,21 @@ public partial class MainWindow
                 Click(settings,"图片");
                 Check(Has("显示图片") && Has("管理图片") && Has("新图片显示标题栏"),"picture settings");
                 Click(settings,"通用");
-                Check(Has("允许本机 AI 连接") && Has("复制配置") && Has("导出插件") && Has("断开连接"),"local MCP controls");
+                Check(Has("允许本机 AI 连接") && Has("复制配置") && Has("导出插件") && Has("断开连接") &&
+                    Has("配置 Codex") && Has("连接 ChatGPT") && Has("测试本机"),"local and ChatGPT MCP controls");
                 Check(Has("本机提醒") && Has("启动软件时检查 GitHub 更新") && Has("导出存档") && Has("导入存档"),"general settings");
                 Snapshot(settings,"general");
+                Dispatcher.InvokeAsync(()=>{
+                    var popup=settings.OwnedWindows.Cast<Window>().Single(w=>w.Title=="ChatGPT · 普通聊天");
+                    try
+                    {
+                        popup.UpdateLayout();
+                        Check(Controls<PasswordBox>(popup).Single().Password.Length==0,"no saved ChatGPT runtime key");
+                        Snapshot(popup,"ai-chatgpt");
+                    }
+                    finally { popup.Close(); }
+                },System.Windows.Threading.DispatcherPriority.Loaded);
+                ChatSetup(settings);
                 Click(settings,"关于");
                 Check(Has("检查更新") && Has("使用帮助") && Has("任务编辑") && Has("日历操作") &&
                     Has("Ctrl+Enter") && Has("开源许可"),"version and help");

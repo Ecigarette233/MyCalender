@@ -19,6 +19,7 @@ public partial class MainWindow
 
     internal void StartAi()
     {
+        StopTunnel();
         aiPipe?.Dispose();
         aiPipe=null;
         if(closing || !prefs.AiAccess || privateMode) return;
@@ -100,15 +101,29 @@ public partial class MainWindow
     {
         // PowerShell treats typographic quotation marks as quotes, too.
         var path=System.Text.RegularExpressions.Regex.Replace(McpPipe.Program,"['‘’‚‛]","$0$0");
-        return "codex mcp add mycalender -- '"+path+"' --mcp";
+        return "$cli = Get-Command codex -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source\r\n"+
+            "if (!$cli) { $cli = "+LocalClients.FindApp+" }\r\n"+
+            "if (!$cli -or !(Test-Path -LiteralPath $cli)) { throw 'Codex not found' }\r\n"+
+            "& $cli mcp add mycalender -- '"+path+"' --mcp";
     }
 
     private static void McpOptions(Window owner)
     {
         var menu=new ContextMenu();
-        MenuItem(menu,"Codex CLI · PowerShell",()=>CopyMcpConfig(owner,true));
+        MenuItem(menu,"桌面端 · 复制程序路径",()=>CopyProgram(owner));
+        MenuItem(menu,"Codex · PowerShell",()=>CopyMcpConfig(owner,true));
         MenuItem(menu,"通用 MCP · JSON",()=>CopyMcpConfig(owner,false));
         menu.IsOpen=true;
+    }
+
+    private static void CopyProgram(Window owner)
+    {
+        try
+        {
+            Clipboard.SetText(McpPipe.Program);
+            MessageBox.Show(owner,"已复制程序路径。在桌面端的 MCP 服务器设置中添加 STDIO 服务，名称填 mycalender，命令粘贴程序路径，参数单独填 --mcp。保存后重启客户端。","桌面端接入");
+        }
+        catch(System.Runtime.InteropServices.ExternalException) { MessageBox.Show(owner,"剪贴板正忙，请重试。"); }
     }
 
     private static void CopyMcpConfig(Window owner,bool codex)

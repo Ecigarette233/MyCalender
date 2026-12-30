@@ -25,8 +25,23 @@ public partial class MainWindow
         Check(zip.Entries.Count==2 && manifest.RootElement.Text("name")=="mycalender" &&
             server.Text("command")==McpPipe.Program && server.GetProperty("args")[0].GetString()=="--mcp",
             "local plugin contains only metadata and installed executable configuration");
-        Check(CodexCommand().StartsWith("codex mcp add mycalender -- '") && CodexCommand().EndsWith("' --mcp"),
-            "Codex command uses an explicit executable argument");
+        Check(CodexCommand().Contains("Get-AppxPackage OpenAI.Codex") &&
+            CodexCommand().Contains("& $cli mcp add mycalender -- '") && CodexCommand().EndsWith("' --mcp"),
+            "Codex command resolves Store install outside PATH");
+        var tunnelInfo=TunnelStart("tunnel-client.exe","tunnel_Test123");
+        Check(!tunnelInfo.UseShellExecute && tunnelInfo.Arguments.Contains("--mcp.stdio-send-initialized-notification")
+            && !tunnelInfo.EnvironmentVariables.ContainsKey("CONTROL_PLANE_API_KEY") &&
+            tunnelInfo.Arguments.Contains("127.0.0.1:0"),"private tunnel uses loopback health and no embedded key");
+        bool rejected=false;
+        try { TunnelStart("tunnel-client.exe","tunnel_test --other"); }
+        catch(ArgumentException) { rejected=true; }
+        Check(rejected,"invalid tunnel ID rejected");
+        StartAi();
+        var diagnostic=LocalClients.Probe();
+        var frame=new DispatcherFrame();
+        diagnostic.ContinueWith(_=>Dispatcher.InvokeAsync(()=>frame.Continue=false));
+        Dispatcher.PushFrame(frame);
+        Check(diagnostic.GetAwaiter().GetResult()==13,"real local test without granting calendar access");
         var probe=new McpSession(()=>true);
         object Reject(string name,JsonElement args)=>throw new Exception("No calls during negotiation");
         Check(probe.Handle("{",Reject)!.Contains("-32700") &&
@@ -103,7 +118,7 @@ public partial class MainWindow
         {
             var init=Request("initialize",new {protocolVersion="2025-11-25",capabilities=new {},clientInfo=new {name="test",version="1"}});
             input.WriteLine("""{"jsonrpc":"2.0","method":"notifications/initialized"}""");
-            Check(init.Text("protocolVersion")=="2025-11-25" && Request("tools/list",new {}).GetProperty("tools").GetArrayLength()==13,
+            Check(init.Text("protocolVersion")=="2025-11-25" && Request("tools/list",new {}).GetProperty("tools").GetArrayLength()==13 && aiPipe!.Connections==1,
                 "real stdio relay initializes and lists tools without reading calendar");
             string date=today.ToString("yyyy-MM-dd");
             var query=new {start=date,end=date};

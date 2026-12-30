@@ -14,6 +14,7 @@ internal sealed class McpSession(Func<bool> connected)
     internal string Client { get; private set; }="未提供名称";
     public bool Connected => connected();
     private bool initialized,ready;
+    internal bool Ready => ready;
     private const string Version="2025-11-25";
     private static readonly JsonElement Empty=JsonSerializer.SerializeToElement(new {});
 

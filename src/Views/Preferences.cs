@@ -450,6 +450,13 @@ public partial class MainWindow
             if(prefs.AiAccess)
             {
                 Choice("默认权限",AiModes,(int)prefs.AiDefault,i=>{prefs.AiDefault=(AiPermission)i;StartAi();});
+                var status=Label("",13,muted);
+                var configure=new Button {Content="配置 Codex"};
+                var chat=new Button {Content="连接 ChatGPT"};
+                var test=new Button {Content="测试本机"};
+                AiConnections(window,status,configure,test,chat);
+                Line("连接状态",status);
+                Line("快速接入",new StackPanel {Orientation=Orientation.Horizontal,Children={configure,chat,test}});
                 var actions=new StackPanel { Orientation=Orientation.Horizontal };
                 actions.Children.Add(Button("复制配置",()=>McpOptions(window)));
                 actions.Children.Add(Button("导出插件",()=>ExportPlugin(window)));

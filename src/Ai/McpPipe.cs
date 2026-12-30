@@ -16,6 +16,8 @@ namespace MyCalender;
 internal sealed class McpPipe : IDisposable
 {
     private readonly CancellationTokenSource stop=new();
+    private int connections;
+    internal int Connections => Volatile.Read(ref connections);
     private static readonly SecurityIdentifier User;
     private static readonly string Name;
     internal static readonly string Program=typeof(McpPipe).Assembly.Location;
@@ -88,6 +90,7 @@ internal sealed class McpPipe : IDisposable
 
         async Task Serve(NamedPipeServerStream pipe,CancellationTokenRegistration registration,SemaphoreSlim slots)
         {
+            bool counted=false;
             try
             {
                 if(!GetNamedPipeClientProcessId(pipe.SafePipeHandle,out int pid) || !SameProgram(pid)) return;
@@ -110,6 +113,11 @@ internal sealed class McpPipe : IDisposable
                             continue;
                         }
                         var reply=await dispatch(session,line.ToString());
+                        if(!counted && session.Ready)
+                        {
+                            counted=true;
+                            Interlocked.Increment(ref connections);
+                        }
                         line.Clear();
                         if(reply!=null) await writer.WriteLineAsync(reply);
                     }
@@ -117,7 +125,11 @@ internal sealed class McpPipe : IDisposable
             }
             // A disconnected or malformed client must never take down the desktop.
             catch(Exception) { }
-            finally { registration.Dispose(); pipe.Dispose(); slots.Release(); }
+            finally
+            {
+                if(counted) Interlocked.Decrement(ref connections);
+                registration.Dispose(); pipe.Dispose(); slots.Release();
+            }
         }
     }
 
