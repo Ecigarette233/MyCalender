@@ -462,7 +462,7 @@ public partial class MainWindow
                 actions.Children.Add(Button("导出插件",()=>ExportPlugin(window)));
                 actions.Children.Add(Button("断开连接",()=>{StartAi();MessageBox.Show(window,"已撤销所有会话授权。","AI 接入");}));
                 Line("本地 MCP",actions);
-                Describe("每次连接首次使用时授权。自动执行允许直接修改和删除任务。更改默认权限或隐藏日历内容会断开连接。");
+                Describe("首次使用时授权。自动执行允许直接修改和删除任务。更改权限或隐藏内容会断开连接。隧道沿用系统代理，显示「隧道已连接」后再创建插件。");
             }
             Section("数据管理");
             Line("数据目录",Button("将数据复制到新文件夹并切换",()=>{ChangeFolder(window);Open(page);}));

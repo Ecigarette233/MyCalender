@@ -15,6 +15,7 @@ namespace MyCalender;
 public partial class MainWindow
 {
     private Process? tunnel;
+    private TunnelMonitor? monitor;
 
     private void AiConnections(Window owner,TextBlock status,Button configure,Button test,Button chat)
     {
@@ -24,12 +25,15 @@ public partial class MainWindow
             int count=aiPipe?.Connections??0;
             status.Text=aiPipe==null ? "本机接入已暂停" :
                 count==0 ? "等待客户端连接" : $"已连接 {count} 个客户端";
-            if(tunnel!=null) status.Text+="  ·  隧道进程运行中";
+            if(monitor!=null) status.Text+="  ·  "+monitor.State;
             chat.Content=tunnel==null ? "连接 ChatGPT" : "停止隧道";
             chat.IsEnabled=aiPipe!=null || tunnel!=null;
         }
         Refresh();
-        timer.Tick+=(_,_)=>Refresh();
+        timer.Tick+=async (_,_)=>{
+            if(monitor!=null) await monitor.Refresh();
+            Refresh();
+        };
         status.Loaded+=(_,_)=>{ Refresh(); timer.Start(); };
         status.Unloaded+=(_,_)=>timer.Stop();
         configure.Click+=async (_,_)=>{
@@ -72,6 +76,8 @@ public partial class MainWindow
     {
         var process=tunnel;
         tunnel=null;
+        monitor?.Dispose();
+        monitor=null;
         if(process==null) return;
         try { if(!process.HasExited) process.Kill(); }
         catch(InvalidOperationException) { }
@@ -96,22 +102,40 @@ public partial class MainWindow
         return info;
     }
 
-    private void LaunchTunnel(string file,string id,PasswordBox key)
+    private async Task LaunchTunnel(Window dialog,string file,string id,PasswordBox key)
     {
         var info=TunnelStart(file,id);
+        if(key.SecurePassword.Length==0) throw new ArgumentException("请填写隧道运行密钥。");
+        var session=aiPipe;
+        var diagnostics=new TunnelMonitor();
+        try
+        {
+            await Task.Run(()=>diagnostics.Configure(info));
+            if(!dialog.IsVisible || closing || session==null || session!=aiPipe || tunnel!=null) return;
+            StartClient(file,info,key,diagnostics);
+            monitor=diagnostics;
+        }
+        finally { if(monitor!=diagnostics) diagnostics.Dispose(); }
+    }
+
+    private void StartClient(string file,ProcessStartInfo info,PasswordBox key,TunnelMonitor diagnostics)
+    {
         using var input=File.OpenRead(file);
         using var sha=SHA256.Create();
         if(BitConverter.ToString(sha.ComputeHash(input)).Replace("-","")!="C1A06B0EE0F6F5C50EEF66069D97A1936188420717F20F9461E39D5F127932A4")
             throw new IOException("文件校验未通过。请选择官方 v0.0.23 Windows x64 压缩包中的 tunnel-client.exe。");
-        if(key.SecurePassword.Length==0) throw new ArgumentException("请填写隧道运行密钥。");
         info.EnvironmentVariables["CONTROL_PLANE_API_KEY"]=key.Password;
         key.Clear();
         try { tunnel=Process.Start(info) ?? throw new IOException("无法启动隧道。"); }
         finally { info.EnvironmentVariables.Remove("CONTROL_PLANE_API_KEY"); }
+        tunnel.OutputDataReceived+=(_,e)=>diagnostics.Observe(e.Data);
+        tunnel.ErrorDataReceived+=(_,e)=>diagnostics.Observe(e.Data);
+        tunnel.BeginOutputReadLine();
+        tunnel.BeginErrorReadLine();
         tunnel.Exited+=(sender,_)=>Dispatcher.InvokeAsync(()=>{
             if(closing || tunnel!=sender) return;
             StopTunnel();
-            MessageBox.Show(settingsWindow ?? this,"隧道已退出。请检查网络、隧道 ID 和密钥权限后重试。","ChatGPT");
+            MessageBox.Show(settingsWindow ?? this,"隧道已退出。"+diagnostics.ExitReason+"。","ChatGPT");
         });
         tunnel.EnableRaisingEvents=true;
     }
@@ -144,23 +168,26 @@ public partial class MainWindow
         var key=new PasswordBox { Margin=id.Margin,Height=id.Height,Padding=id.Padding,Foreground=window.Foreground,
             BorderBrush=window.BorderBrush,Background=System.Windows.Media.Brushes.White };
         panel.Children.Add(key);
-        var start=Button("选择 tunnel-client.exe 并启动",()=>{
+        var start=new Button {Content="选择 tunnel-client.exe 并启动"};
+        start.Click+=async (_,_)=>{
             if(aiPipe==null || !prefs.AiAccess || privateMode || closing) return;
             var picker=new OpenFileDialog {Filter="官方客户端|tunnel-client.exe",Title="选择解压后的 tunnel-client.exe"};
             if(picker.ShowDialog(window)!=true) return;
             try
             {
-                LaunchTunnel(picker.FileName,id.Text.Trim(),key);
+                start.IsEnabled=id.IsEnabled=key.IsEnabled=false;
+                await LaunchTunnel(window,picker.FileName,id.Text.Trim(),key);
+                if(!window.IsVisible || tunnel==null) return;
                 window.Close();
-                MessageBox.Show(owner,"已启动隧道进程。请在 ChatGPT 插件中添加自定义 MCP 服务，选择 Tunnel 并核对工具。只有看到 MyCalender 的授权窗口，才表示请求已到达日历。","ChatGPT");
             }
-            catch(Exception ex) { MessageBox.Show(window,ex.Message,"隧道未启动"); }
-        });
+            catch(Exception ex) { if(window.IsVisible) MessageBox.Show(window,ex.Message,"隧道未启动"); }
+            finally { start.IsEnabled=id.IsEnabled=key.IsEnabled=true; }
+        };
         start.Background=Paint("#00776F");
         start.Foreground=System.Windows.Media.Brushes.White;
         start.Margin=new Thickness(12,12,12,4);
         panel.Children.Add(start);
-        Text("3. 启动后，在 ChatGPT 插件中添加自定义 MCP 服务，选择同一隧道。新对话中输入 @ 选择该插件。");
+        Text("3. 等连接状态显示「隧道已连接」，再在 ChatGPT 插件中添加自定义 MCP 服务并选同一隧道。代理变更后请重启隧道。");
         panel.Children.Add(Link("打开 ChatGPT 插件","https://chatgpt.com/plugins"));
         window.PreviewKeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.Escape) window.Close();};
         window.Closed+=(_,_)=>key.Clear();

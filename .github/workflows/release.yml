@@ -61,4 +61,25 @@ jobs:
           $annotation = gh api "repos/$repo/git/tags/$($ref.object.sha)" | ConvertFrom-Json
           if ($env:GITHUB_SHA -notin @($annotation.object.sha, $ref.object.sha) -or !$annotation.message.Trim()) { throw "Invalid release tag $tag" }
           $annotation.message | Set-Content notes.md -Encoding utf8NoBOM
+          # One-time replacement, restricted to the exact broken v1.5.1 binaries.
+          if ($repo -eq 'Ecigarette233/MyCalender' -and $tag -eq 'v1.5.1') {
+            $name = 'MyCalender-Setup-x64.exe'
+            $old = gh api "repos/$repo/releases/tags/$tag" | ConvertFrom-Json
+            $binary = $old.assets | Where-Object name -eq $name
+            $checksum = $old.assets | Where-Object name -eq "$name.sha256"
+            if ($old.immutable -or $binary.digest -ne 'sha256:4c7e02f561a18ecde9075da558f5800112977866e3f01a034c07618ef3ecc190' -or
+                $checksum.digest -ne 'sha256:71b8f7d3699fc0e9d899d30ad09b8598f16f46ed64013f1c0f9a3eaf43341586') {
+              throw 'Unexpected release contents. No changes made.'
+            }
+            gh release download $tag -R $repo -D original -p "$name*"
+            if ($LASTEXITCODE -or (Get-FileHash "original/$name").Hash -ne $binary.digest.Substring(7) -or
+                (Get-FileHash "original/$name.sha256").Hash -ne $checksum.digest.Substring(7)) { throw 'Backup failed' }
+            gh release upload $tag "dist/$name" "dist/$name.sha256" -R $repo --clobber
+            if ($LASTEXITCODE) {
+              gh release upload $tag "original/$name" "original/$name.sha256" -R $repo --clobber
+              throw 'Asset replacement failed'
+            }
+            gh release edit $tag -R $repo --notes-file notes.md --title "MyCalender $tag"
+            exit $LASTEXITCODE
+          }
           gh release create $tag dist/MyCalender-Setup-x64.exe dist/MyCalender-Setup-x64.exe.sha256 --repo $repo --verify-tag --title "MyCalender $tag" --notes-file notes.md

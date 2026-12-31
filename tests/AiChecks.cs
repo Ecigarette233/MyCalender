@@ -36,6 +36,7 @@ public partial class MainWindow
         try { TunnelStart("tunnel-client.exe","tunnel_test --other"); }
         catch(ArgumentException) { rejected=true; }
         Check(rejected,"invalid tunnel ID rejected");
+        CheckTunnel();
         StartAi();
         var diagnostic=LocalClients.Probe();
         var frame=new DispatcherFrame();
@@ -52,6 +53,37 @@ public partial class MainWindow
         CheckAiSession(AiPermission.Automatic);
         CheckAiSession(AiPermission.ReadOnly);
         CheckAiSession(AiPermission.Confirm);
+    }
+
+    private void CheckTunnel()
+    {
+        var start=TunnelStart("client.exe","tunnel_test");
+        TunnelMonitor.ApplyProxy(start,new System.Net.WebProxy());
+        Check(!start.Arguments.Contains("http-proxy"),"direct connections preserved");
+        TunnelMonitor.ApplyProxy(start,new System.Net.WebProxy("http://127.0.0.1:8888"));
+        Check(start.Arguments.Contains("--control-plane.http-proxy env:MYCALENDER_PROXY") &&
+            !start.Arguments.Contains("8888") && start.EnvironmentVariables["MYCALENDER_PROXY"]=="http://127.0.0.1:8888",
+            "proxy for control plane only");
+        var bypass=TunnelStart("client.exe","tunnel_test");
+        TunnelMonitor.ApplyProxy(bypass,new System.Net.WebProxy("http://127.0.0.1:8888",false,new[]{@"api\.openai\.com"}));
+        Check(!bypass.Arguments.Contains("http-proxy"),"proxy bypass respected");
+        Check(TunnelMonitor.MetricsUrl("http://127.0.0.1:54321\n").AbsolutePath=="/metrics","health file uses loopback metrics");
+        bool refused=false;
+        try { TunnelMonitor.MetricsUrl("http://example.org/"); }
+        catch(InvalidDataException) { refused=true; }
+        Check(refused,"refuse remote diagnostics");
+        using var monitor=new TunnelMonitor();
+        string Poll(int errors,string time) =>
+            monitor.Evaluate($"commands_poll_errors_total {errors}\ncommands_poll_last_successful_timestamp_seconds {time}\n",1760000000);
+        Check(Poll(0,"0").Contains("连接中"),"startup is not a successful poll");
+        monitor.Observe("status_code\":401");
+        Check(Poll(1,"0").Contains("密钥"),"failed authentication shown");
+        Check(Poll(1,"1.75999999e+09").Contains("已连接"),"successful poll after failure");
+        monitor.Observe("i/o timeout");
+        Check(Poll(2,"1759999990").Contains("超时"),"recent success cannot mask new network error");
+        Check(Poll(2,"1760000000").Contains("已连接") &&
+            monitor.Evaluate("commands_poll_last_successful_timestamp_seconds 1760000000",1760000100).Contains("中断"),
+            "reconnect and stale data");
     }
 
     private void CheckAiSession(AiPermission mode)

@@ -117,11 +117,15 @@ internal static class InstallerCheck
             var oldInstall=(Action<string,string>)previous.GetMethod("Install")!.CreateDelegate(typeof(Action<string,string>));
             var path=Path.Combine(root,"旧版本 app");
             oldInstall(path,data);
+            var previousProgram=File.ReadAllBytes(Path.Combine(path,"MyCalender.exe"));
             if(select(path,false)!=path) throw new Exception("Old folder not detected");
             upgrade(path,data);
             if(AssemblyName.GetAssemblyName(Path.Combine(path,"MyCalender.exe")).Version!=setup.Assembly.GetName().Version ||
+                !File.ReadAllBytes(Path.Combine(path,"MyCalender.exe")).SequenceEqual(File.ReadAllBytes(Path.Combine(program,"MyCalender.exe"))) ||
                 File.ReadAllText(tasks)!=sample || File.ReadAllText(Path.Combine(path,"data.path"))!=data)
                 throw new Exception("Previous version migration failed");
+            if(!previousProgram.SequenceEqual(File.ReadAllBytes(Path.Combine(path,"MyCalender.exe"))))
+                Console.WriteLine("Existing executable replaced with verified package contents OK");
             Console.WriteLine("Upgrade from "+previous.Assembly.GetName().Version+" OK");
         }
         using(var stream=File.OpenRead(Path.Combine(AppContext.BaseDirectory,"MyCalender.ico")))
