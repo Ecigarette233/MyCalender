@@ -15,6 +15,7 @@ public partial class MainWindow
 {
     private McpPipe? aiPipe;
     private bool aiPrompt;
+    private int permissionEpoch;
     private static readonly string[] AiModes=["仅查看","修改前确认","自动执行"];
 
     internal void StartAi()
@@ -29,6 +30,7 @@ public partial class MainWindow
                 if(!closing && prefs.AiAccess && !privateMode)
                     MessageBox.Show(this,"无法启动本机连接。请在通用设置中重新开启 AI 接入。","MyCalender");
             }));
+        if(prefs.ResumeTunnel) _=ResumeTunnel();
     }
 
     private bool ReviewAi(McpSession session,string action,string details,string accept,bool authorize=false)

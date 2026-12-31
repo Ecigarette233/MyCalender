@@ -449,7 +449,7 @@ public partial class MainWindow
             Flag("允许本机 AI 连接",prefs.AiAccess,v=>{prefs.AiAccess=v;StartAi();Open(page);});
             if(prefs.AiAccess)
             {
-                Choice("默认权限",AiModes,(int)prefs.AiDefault,i=>{prefs.AiDefault=(AiPermission)i;StartAi();});
+                Choice("默认权限",AiModes,(int)prefs.AiDefault,i=>{prefs.AiDefault=(AiPermission)i;RevokeTunnelTrust();SaveSettings();});
                 var status=Label("",13,muted);
                 var configure=new Button {Content="配置 Codex"};
                 var chat=new Button {Content="连接 ChatGPT"};
@@ -460,9 +460,10 @@ public partial class MainWindow
                 var actions=new StackPanel { Orientation=Orientation.Horizontal };
                 actions.Children.Add(Button("复制配置",()=>McpOptions(window)));
                 actions.Children.Add(Button("导出插件",()=>ExportPlugin(window)));
-                actions.Children.Add(Button("断开连接",()=>{StartAi();MessageBox.Show(window,"已撤销所有会话授权。","AI 接入");}));
+                actions.Children.Add(Button("断开连接",()=>{RevokeTunnelTrust();PauseTunnel();StartAi();MessageBox.Show(window,"已断开连接并撤销授权。重新连接后可恢复自动连接。","AI 接入");}));
+                Line("私人隧道",Button("撤销信任",()=>{RevokeTunnelTrust();SaveSettings();MessageBox.Show(window,"已撤销信任，保留连接配置。下次请求需重新授权。","AI 接入");}));
                 Line("本地 MCP",actions);
-                Describe("在「连接 ChatGPT」中管理可选组件、查看教程。Codex 无需下载。首次使用时授权，自动执行允许直接修改和删除任务。更改权限或隐藏内容会断开连接。");
+                Describe("在「连接 ChatGPT」中管理组件、查看教程。更改权限后下次请求需重新授权。自动执行允许直接修改和删除任务。隐藏日历内容会暂停接入。");
             }
             Section("数据管理");
             Line("数据目录",Button("将数据复制到新文件夹并切换",()=>{ChangeFolder(window);Open(page);}));

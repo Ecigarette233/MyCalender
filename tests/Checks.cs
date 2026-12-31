@@ -365,6 +365,7 @@ public partial class MainWindow
         UpdateLayout();
         Check(focus==new DateTime(2027,1,18) && NextPage.TranslatePoint(new Point(),Bar)==arrow,
             "month navigation stays fixed");
+        Check(cells.All(pair=>Equals(pair.Value.Tag,pair.Key)),"reused cells target their new dates");
         PrevPage.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(focus==new DateTime(2026,12,18),"previous page returns to original month");
         UpdateLayout();
@@ -470,6 +471,21 @@ public partial class MainWindow
         Check(editCheck.Task.IsCompleted,"editor action ran");
         editCheck.Task.GetAwaiter().GetResult();
         Check(agenda.Tasks.Count==2 && agenda.Tasks[0].Bold && agenda.Tasks[0].Done,"editor");
+        var preview=(ToolTip)cells[day].ToolTip;
+        preview.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.ToolTip.OpenedEvent));
+        Check(preview.Content is TextBlock summary && agenda.Tasks.All(t=>summary.Text.Contains(t.Title)) &&
+            Controls<TextBlock>(cells[day]).All(t=>t.ToolTip==null),"one day preview covers all visible tasks");
+        hideCompleted=true;
+        Fill(cells[day],day);
+        var pending=(ToolTip)cells[day].ToolTip;
+        pending.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.ToolTip.OpenedEvent));
+        Check(!((TextBlock)pending.Content).Text.Contains(agenda.Tasks[0].Title),"preview honors completed filter");
+        hideCompleted=false;
+        privateMode=true;
+        Fill(cells[day],day);
+        Check(cells[day].ToolTip==null,"private calendar clears preview");
+        privateMode=false;
+        Fill(cells[day],day);
         Check(cells.Count(p=>p.Value.Child!=initial[p.Key])==1,"single day refresh");
         Check(Storage.Parse<Agenda>(Storage.Items).Tasks[0].Bold,"persistence");
         var single=TaskCommands(agenda.Tasks[0],day,cells[day]).Items.OfType<MenuItem>().Last();

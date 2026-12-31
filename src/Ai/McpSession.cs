@@ -8,9 +8,11 @@ namespace MyCalender;
 internal sealed class ToolError(string message) : Exception(message);
 
 // Stdio JSON-RPC. Tool discovery contains no calendar data and needs no approval.
-internal sealed class McpSession(Func<bool> connected)
+internal sealed class McpSession(Func<bool> connected,System.Diagnostics.Process? peer=null)
 {
+    internal bool FromTunnel(System.Diagnostics.Process? launcher)=>peer!=null && McpPipe.LaunchedBy(peer,launcher);
     internal AiPermission? Permission { get; set; }
+    internal int PermissionEpoch { get; set; }
     internal string Client { get; private set; }="未提供名称";
     public bool Connected => connected();
     private bool initialized,ready;

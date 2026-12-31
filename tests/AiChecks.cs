@@ -52,6 +52,17 @@ public partial class MainWindow
         diagnostic.ContinueWith(_=>Dispatcher.InvokeAsync(()=>frame.Continue=false));
         Dispatcher.PushFrame(frame);
         Check(diagnostic.GetAwaiter().GetResult()==13,"real local test without granting calendar access");
+        SaveResume(true);
+        Check(Storage.Parse<Settings>(Storage.Options).ResumeTunnel,"remember automatic reconnect across restart");
+        privateMode=true;
+        Check(ResumeTunnel().IsCompleted && !reconnecting,"privacy blocks automatic reconnect");
+        privateMode=false;
+        var delayed=ResumeTunnel(1);
+        Check(reconnecting && !delayed.IsCompleted,"temporary failure schedules a delayed reconnect");
+        int generation=tunnelGeneration;
+        PauseTunnel();
+        Check(!Storage.Parse<Settings>(Storage.Options).ResumeTunnel && generation!=tunnelGeneration &&
+            !reconnecting && ResumeTunnel().IsCompleted && tunnel==null,"manual stop cancels pending retries and persists across restarts");
         var probe=new McpSession(()=>true);
         object Reject(string name,JsonElement args)=>throw new Exception("No calls during negotiation");
         Check(probe.Handle("{",Reject)!.Contains("-32700") &&
@@ -80,6 +91,18 @@ public partial class MainWindow
         catch(OperationCanceledException) { cancelled=true; }
         File.Delete(sample);
         Check(cancelled && Directory.GetFileSystemEntries(home).Length==0,"cancelled import leaves no files");
+        Directory.CreateDirectory(Path.GetDirectoryName(TunnelFiles.Client(home))!);
+        Check(TunnelProfile.Load(home)==null,"no tunnel credentials by default");
+        TunnelProfile.Save(home,"tunnel_mock","test-only-key");
+        Check(TunnelProfile.Load(home) is {Id:"tunnel_mock",Key:"test-only-key",Permission:null} &&
+            !File.ReadAllText(TunnelFiles.Profile(home)).Contains("test-only-key"),"encrypted tunnel profile round trip");
+        var grant=TunnelProfile.Save(home,"tunnel_next","next-key",AiPermission.ReadOnly);
+        var saved=TunnelProfile.Load(home)!;
+        var options=new Settings {TunnelTrust=grant,AiDefault=AiPermission.ReadOnly};
+        Check(saved.Approved(options) && !saved.Approved(options with {AiDefault=AiPermission.Automatic}) &&
+            !saved.Approved(options with {TunnelTrust=Guid.NewGuid()}),"encrypted grant bound to exact profile and permission");
+        Check(saved is {Id:"tunnel_next",Key:"next-key"} && TunnelFiles.Remove(home) &&
+            TunnelProfile.Load(home)==null,"replace and forget tunnel profile");
         var start=TunnelStart("client.exe","tunnel_test");
         TunnelMonitor.ApplyProxy(start,new System.Net.WebProxy());
         Check(!start.Arguments.Contains("http-proxy"),"direct connections preserved");
@@ -101,12 +124,27 @@ public partial class MainWindow
         Check(Poll(0,"0").Contains("连接中"),"startup is not a successful poll");
         monitor.Observe("status_code\":401");
         Check(Poll(1,"0").Contains("密钥"),"failed authentication shown");
+        Check(!monitor.CanRetry,"no automatic credential retry");
         Check(Poll(1,"1.75999999e+09").Contains("已连接"),"successful poll after failure");
         monitor.Observe("i/o timeout");
+        Check(monitor.CanRetry,"temporary network outage can recover");
         Check(Poll(2,"1759999990").Contains("超时"),"recent success cannot mask new network error");
         Check(Poll(2,"1760000000").Contains("已连接") &&
             monitor.Evaluate("commands_poll_last_successful_timestamp_seconds 1760000000",1760000100).Contains("中断"),
             "reconnect and stale data");
+        using var labeled=new TunnelMonitor();
+        const string stamp="commands_poll_last_successful_timestamp_seconds";
+        const string labels="{otel_scope_name=\"sample name\",otel_scope_schema_url=\"\",otel_scope_version=\"\"}";
+        string State(string body)=>labeled.Evaluate(body,1798689332);
+        string latest=stamp+labels+" 1.798689322e+09\r\n";
+        Check(State("# TYPE "+stamp+" gauge\r\n"+latest+stamp+" 0\n").Contains("已连接"),
+            "labeled scientific timestamp takes precedence over older samples");
+        string errors="commands_poll_errors_total{reason=\"network\"} 1\n";
+        Check(State(latest+errors).Contains("失败") &&
+            State(errors+stamp+labels+"\t1798689331 1798689332000\n").Contains("已连接"),
+            "labeled error and recovery with optional sample timestamp");
+        Check(State("readiness 1\n"+stamp+"_other 0\n"+stamp+" NaN\n").Contains("不可用") &&
+            State(stamp+" 9999999999").Contains("不可用"),"missing or invalid poll data is not a timeout");
     }
 
     private void CheckAiSession(AiPermission mode)
@@ -179,6 +217,35 @@ public partial class MainWindow
             var query=new {start=date,end=date};
             if(mode==AiPermission.Automatic)
             {
+                using var parent=Process.GetCurrentProcess();
+                Check(McpPipe.LaunchedBy(bridge,parent) && !McpPipe.LaunchedBy(bridge,bridge),"match actual relay launcher, not reported client name");
+                trustedLauncher=parent;
+                prefs.TunnelTrust=Guid.NewGuid();
+                Check(Call("get_tasks",query)=="[]","trusted parent can query without repeated approval");
+                Request("initialize",new {protocolVersion="2025-11-25",clientInfo=new {name="test",version="1"}});
+                input.WriteLine("""{"jsonrpc":"2.0","method":"notifications/initialized"}""");
+                Check(Call("get_tasks",query)=="[]","trusted parent survives repeated initialization");
+                var previousMode=prefs.AiDefault;
+                prefs.AiDefault=AiPermission.Automatic;
+                Call("add_task",new {date,title="可信隧道测试"});
+                var trustedId=agenda.Tasks.Single().Id;
+                Call("delete_task",new {id=trustedId,date});
+                Check(agenda.Tasks.Count==0 && Storage.Parse<Agenda>(Storage.Items).Tasks.Count==0,
+                    "trusted automatic add and delete need no prompt");
+                Undo();
+                Undo();
+                prefs.AiDefault=AiPermission.ReadOnly;
+                RevokeTunnelTrust();
+                trustedLauncher=parent;
+                prefs.TunnelTrust=Guid.NewGuid();
+                Call("add_task",new {date,title="拒绝写入"},error:true);
+                Check(agenda==saved && Call("get_tasks",query)=="[]","trusted read-only cannot write");
+                prefs.AiDefault=previousMode;
+                trustedLauncher=bridge;
+                Call("get_tasks",query,"拒绝",true);
+                trustedLauncher=parent;
+                RevokeTunnelTrust();
+                Check(prefs.TunnelTrust==Guid.Empty && trustedLauncher==null,"revocation clears stored and live trust");
                 var task=new {date,title="自动执行测试"};
                 Call("add_task",task,"拒绝",true);
                 Check(agenda==saved,"first write denial does not grant access");
@@ -201,6 +268,9 @@ public partial class MainWindow
             if(mode==AiPermission.ReadOnly)
             {
                 Call("get_tasks",query,"允许本次连接");
+                permissionEpoch++;
+                Check(Call("get_tasks",query,"允许本次连接")=="[]" && aiPipe!.Connections==1,
+                    "permission changes invalidate approvals without disconnecting");
                 var renewed=Request("initialize",new {protocolVersion="2025-06-18",capabilities=new {},clientInfo=new {name="second",version="1"}});
                 input.WriteLine("""{"jsonrpc":"2.0","method":"notifications/initialized"}""");
                 Check(renewed.Text("protocolVersion")=="2025-06-18" &&

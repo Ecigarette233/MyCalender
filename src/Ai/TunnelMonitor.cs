@@ -24,6 +24,7 @@ internal sealed class TunnelMonitor : IDisposable
     private volatile string? reason;
     internal string State { get; private set; }="隧道连接中";
     internal string ExitReason => reason ?? "请检查网络、隧道 ID 和密钥权限";
+    internal bool CanRetry => reason==null || reason==route+"连接失败" || reason==route+"连接超时";
 
     internal static void ApplyProxy(ProcessStartInfo info,IWebProxy proxy)
     {
@@ -71,20 +72,26 @@ internal sealed class TunnelMonitor : IDisposable
         return new Uri("http://127.0.0.1:"+uri.Port+"/metrics");
     }
 
+    // The same counter can be emitted with or without OpenTelemetry scope labels.
+    private static readonly Regex Samples=new(
+        @"^commands_poll_(?<key>last_successful_timestamp_seconds|errors_total)(?:\{[^\r\n]*\})?[ \t]+(?<value>[^ \t\r\n]+)",
+        RegexOptions.Multiline | RegexOptions.CultureInvariant);
+
     internal string Evaluate(string metrics,double now)
     {
-        double success=0,errors=0;
-        foreach(var line in metrics.Split('\n'))
+        double success=-1,errors=0;
+        foreach(Match sample in Samples.Matches(metrics))
         {
-            bool stamp=line.StartsWith("commands_poll_last_successful_timestamp_seconds ",StringComparison.Ordinal);
-            if(!stamp && !line.StartsWith("commands_poll_errors_total",StringComparison.Ordinal)) continue;
-            if(!double.TryParse(line.Substring(line.LastIndexOf(' ')+1),NumberStyles.Float,CultureInfo.InvariantCulture,out var value)) continue;
-            if(stamp) success=value; else errors+=value;
+            if(!double.TryParse(sample.Groups["value"].Value,NumberStyles.Float,CultureInfo.InvariantCulture,out var value)
+                || !(value>=0 && value<=double.MaxValue)) continue;
+            if(sample.Groups["key"].Value=="errors_total") errors+=value;
+            else if(value<=now+5) success=Math.Max(success,value);
         }
         if(success>previousSuccess) { previousSuccess=success; previousErrors=errors; reason=null; }
         if(errors>previousErrors) return "隧道失败 · "+(reason??"请检查"+route+"和权限");
-        if(success<=0) return age.Elapsed.TotalSeconds<50 ? "隧道连接中 · "+route : "隧道超时 · "+route;
-        return now-success is >=-5 and <90 ? "隧道已连接 · "+route : "隧道通信中断 · "+route;
+        if(success<0) return "隧道状态不可用";
+        if(success==0) return age.Elapsed.TotalSeconds<50 ? "隧道连接中 · "+route : "隧道超时 · "+route;
+        return now-success<90 ? "隧道已连接 · "+route : "隧道通信中断 · "+route;
     }
 
     internal async Task Refresh()
@@ -95,7 +102,7 @@ internal sealed class TunnelMonitor : IDisposable
         {
             endpoint??=MetricsUrl(File.ReadAllText(urlFile));
             var metrics=await http.GetStringAsync(endpoint);
-            State=Evaluate(metrics,DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+            if(!disposed) State=Evaluate(metrics,DateTimeOffset.UtcNow.ToUnixTimeSeconds());
         }
         catch(Exception ex) when(ex is IOException or HttpRequestException or OperationCanceledException or
             UnauthorizedAccessException or ObjectDisposedException or InvalidDataException)

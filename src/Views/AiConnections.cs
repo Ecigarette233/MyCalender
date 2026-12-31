@@ -15,18 +15,32 @@ namespace MyCalender;
 public partial class MainWindow
 {
     private Process? tunnel;
+    private Process? trustedLauncher;
+    private void RevokeTunnelTrust()
+    {
+        permissionEpoch++;
+        trustedLauncher=null;
+        prefs.TunnelTrust=Guid.Empty;
+        dirty=true;
+    }
     private TunnelMonitor? monitor;
+    private int tunnelGeneration;
+    private bool reconnecting;
+    private string? tunnelNotice;
 
     private void AiConnections(Window owner,TextBlock status,Button configure,Button test,Button chat)
     {
-        var timer=new DispatcherTimer {Interval=TimeSpan.FromSeconds(1)};
+        var timer=new DispatcherTimer {Interval=TimeSpan.FromSeconds(3)};
         void Refresh()
         {
             int count=aiPipe?.Connections??0;
-            status.Text=aiPipe==null ? "本机接入已暂停" :
-                count==0 ? "等待客户端连接" : $"已连接 {count} 个客户端";
-            if(monitor!=null) status.Text+="  ·  "+monitor.State;
-            chat.Content=tunnel==null ? "连接 ChatGPT" : "停止隧道";
+            string message=aiPipe==null ? "本机接入已暂停" :
+                count==0 ? "本机等待连接" : $"本机连接 {count}";
+            if(monitor!=null) message+="  ·  "+monitor.State;
+            else if(tunnelNotice!=null) message+="  ·  "+tunnelNotice;
+            if(status.Text!=message) status.Text=message;
+            timer.Interval=TimeSpan.FromSeconds(tunnel==null || monitor?.State.Contains("连接中")==true ? 1 : 5);
+            chat.Content=tunnel==null && !reconnecting ? "连接 ChatGPT" : "停止隧道";
             chat.IsEnabled=aiPipe!=null || tunnel!=null;
         }
         Refresh();
@@ -66,14 +80,52 @@ public partial class MainWindow
             finally { test.IsEnabled=true; }
         };
         chat.Click+=(_,_)=>{
-            if(tunnel==null) ChatSetup(owner);
-            else StopTunnel();
+            if(tunnel==null && !reconnecting) ChatSetup(owner);
+            else PauseTunnel();
             Refresh();
         };
     }
 
+    private void PauseTunnel()
+    {
+        StopTunnel();
+        SaveResume(false);
+    }
+
+    private void SaveResume(bool enabled)
+    {
+        prefs.ResumeTunnel=enabled;
+        dirty=true;
+        SaveSettings();
+    }
+
+    private async Task ResumeTunnel(int attempt=0)
+    {
+        if(closing || privateMode || !prefs.AiAccess || !prefs.ResumeTunnel || aiPipe==null || tunnel!=null || reconnecting) return;
+        int generation=tunnelGeneration;
+        reconnecting=true;
+        tunnelNotice=attempt==0 ? "正在恢复隧道" : "等待重连";
+        try
+        {
+            if(attempt>0) await Task.Delay(TimeSpan.FromSeconds(5*attempt*attempt));
+            if(generation!=tunnelGeneration) return;
+            string root=AppContext.BaseDirectory;
+            var saved=await Task.Run(()=>TunnelProfile.Load(root));
+            if(generation!=tunnelGeneration || closing) return;
+            if(saved==null) { tunnelNotice="请重新连接"; return; }
+            await LaunchTunnel(null,TunnelFiles.Client(root),saved.Id,saved.Key,attempt);
+            if(generation==tunnelGeneration && saved.Approved(prefs)) trustedLauncher=tunnel;
+        }
+        catch(Exception) { if(generation==tunnelGeneration) tunnelNotice="恢复失败，请检查配置"; }
+        finally { if(generation==tunnelGeneration) reconnecting=false; }
+    }
+
     private void StopTunnel()
     {
+        tunnelGeneration++;
+        trustedLauncher=null;
+        reconnecting=false;
+        tunnelNotice=null;
         var process=tunnel;
         tunnel=null;
         monitor?.Dispose();
@@ -102,39 +154,43 @@ public partial class MainWindow
         return info;
     }
 
-    private async Task LaunchTunnel(Window dialog,string file,string id,PasswordBox key)
+    private async Task LaunchTunnel(Window? dialog,string file,string id,string key,int attempt=0)
     {
         var info=TunnelStart(file,id);
-        if(key.SecurePassword.Length==0) throw new ArgumentException("请填写隧道运行密钥。");
+        if(key.Length==0) throw new ArgumentException("请填写隧道运行密钥。");
+        int generation=tunnelGeneration;
         var session=aiPipe;
         var diagnostics=new TunnelMonitor();
         try
         {
             await Task.Run(()=>diagnostics.Configure(info));
-            if(!dialog.IsVisible || closing || session==null || session!=aiPipe || tunnel!=null) return;
-            StartClient(file,info,key,diagnostics);
+            if(dialog?.IsVisible==false || closing || generation!=tunnelGeneration || session==null || session!=aiPipe || tunnel!=null) return;
+            StartClient(file,info,key,diagnostics,attempt);
             monitor=diagnostics;
+            tunnelNotice=null;
         }
         finally { if(monitor!=diagnostics) diagnostics.Dispose(); }
     }
 
-    private void StartClient(string file,ProcessStartInfo info,PasswordBox key,TunnelMonitor diagnostics)
+    private void StartClient(string file,ProcessStartInfo info,string key,TunnelMonitor diagnostics,int attempt)
     {
         using var input=File.OpenRead(file);
         if(!TunnelFiles.Valid(input))
             throw new IOException("文件校验未通过。请选择官方 v0.0.23 Windows x64 压缩包中的 tunnel-client.exe。");
-        info.EnvironmentVariables["CONTROL_PLANE_API_KEY"]=key.Password;
-        key.Clear();
+        info.EnvironmentVariables["CONTROL_PLANE_API_KEY"]=key;
+        var uptime=Stopwatch.StartNew();
         try { tunnel=Process.Start(info) ?? throw new IOException("无法启动隧道。"); }
         finally { info.EnvironmentVariables.Remove("CONTROL_PLANE_API_KEY"); }
         tunnel.OutputDataReceived+=(_,e)=>diagnostics.Observe(e.Data);
         tunnel.ErrorDataReceived+=(_,e)=>diagnostics.Observe(e.Data);
         tunnel.BeginOutputReadLine();
         tunnel.BeginErrorReadLine();
-        tunnel.Exited+=(sender,_)=>Dispatcher.InvokeAsync(()=>{
+        tunnel.Exited+=(sender,eventArgs)=>Dispatcher.InvokeAsync(()=>{
             if(closing || tunnel!=sender) return;
             StopTunnel();
-            MessageBox.Show(settingsWindow ?? this,"隧道已退出。"+diagnostics.ExitReason+"。","ChatGPT");
+            int next=uptime.Elapsed.TotalMinutes>=5 ? 1 : attempt+1;
+            if(prefs.ResumeTunnel && next<=3 && diagnostics.CanRetry) _=ResumeTunnel(next);
+            else tunnelNotice="已退出 · "+diagnostics.ExitReason;
         });
         tunnel.EnableRaisingEvents=true;
     }
@@ -184,7 +240,57 @@ public partial class MainWindow
         form.Children.Add(id);
         form.Children.Add(Text("运行密钥"));
         form.Children.Add(key);
-        form.Children.Add(Text("仅用于本次连接，不保存密钥。请使用私人隧道。"));
+        var remember=new CheckBox {Content="记住 ID 和密钥，启动时自动连接",Foreground=window.Foreground,
+            Background=accent,Margin=new Thickness(0,12,0,2)};
+        var forget=new Button {Content="忘记配置",Foreground=accent,Visibility=Visibility.Collapsed};
+        DockPanel.SetDock(forget,Dock.Right);
+        form.Children.Add(new DockPanel {Children={forget,remember}});
+        var trust=new CheckBox {Content="信任此私人隧道，免重复授权（"+AiModes[(int)prefs.AiDefault]+"）",
+            Foreground=window.Foreground,Background=accent,Margin=new Thickness(0,5,0,3),IsEnabled=false};
+        form.Children.Add(trust);
+        bool priorApproval=false;
+        remember.Checked+=(_,_)=>trust.IsEnabled=true;
+        remember.Unchecked+=(_,_)=>{trust.IsChecked=false;trust.IsEnabled=false;};
+        id.TextChanged+=(_,_)=>trust.IsChecked=priorApproval=false;
+        key.PasswordChanged+=(_,_)=>trust.IsChecked=priorApproval=false;
+        var hint=Text("用当前 Windows 账户加密。手动停止后不会自动连接。");
+        form.Children.Add(hint);
+        try
+        {
+            if(TunnelProfile.Load(root) is { } saved)
+            {
+                id.Text=saved.Id;
+                key.Password=saved.Key;
+                remember.IsChecked=true;
+                trust.IsChecked=priorApproval=saved.Approved(prefs);
+                forget.Visibility=Visibility.Visible;
+                bool filled=true;
+                key.PasswordChanged+=(_,_)=>filled=false;
+                id.TextChanged+=(_,_)=>{if(filled) key.Clear();};
+            }
+        }
+        catch(Exception)
+        {
+            hint.Text="无法读取本机配置。请忘记配置后重新输入。";
+            forget.Visibility=Visibility.Visible;
+        }
+        forget.Click+=(_,_)=>{
+            try
+            {
+                File.Delete(TunnelFiles.Profile(root));
+                RevokeTunnelTrust();
+                SaveResume(false);
+                forget.Visibility=Visibility.Collapsed;
+                key.Clear();
+                id.Clear();
+                remember.IsChecked=false;
+                hint.Text="已清除本机连接配置。";
+            }
+            catch(Exception ex) { MessageBox.Show(window,ex.Message,"清除失败"); }
+        };
+        remember.Unchecked+=(_,_)=>{
+            if(forget.Visibility==Visibility.Visible) hint.Text="下次连接时清除已保存的配置，或点击「忘记配置」立即清除。";
+        };
         form.Children.Add(new WrapPanel {Margin=new Thickness(0,6,0,0),Children={start,
             Link("创建隧道","https://platform.openai.com/settings/organization/tunnels"),
             Link("获取密钥","https://platform.openai.com/settings/organization/api-keys")}});
@@ -221,7 +327,7 @@ public partial class MainWindow
             form.Visibility=installed && !show ? Visibility.Visible : Visibility.Collapsed;
             intro.Visibility=!installed && !show ? Visibility.Visible : Visibility.Collapsed;
             var area=WorkArea(window.IsVisible ? window : owner);
-            window.Height=Math.Min(area.Height,show ? 540 : installed ? 416 : 258);
+            window.Height=Math.Min(area.Height,show ? 540 : installed ? 506 : 258);
             if(window.IsVisible && window.Top+window.Height>area.Bottom) window.Top=area.Bottom-window.Height;
             scroll.ScrollToTop();
         }
@@ -300,7 +406,12 @@ public partial class MainWindow
             try
             {
                 if(!await Task.Run(()=>TunnelFiles.Remove(root))) throw new IOException("文件已变更，未删除。请检查安装目录下的 Plugins\\ChatGPT。");
+                RevokeTunnelTrust();
+                SaveResume(false);
                 key.Clear();
+                id.Clear();
+                forget.Visibility=Visibility.Collapsed;
+                remember.IsChecked=false;
                 Detect();
             }
             catch(Exception ex) { if(window.IsVisible) MessageBox.Show(window,ex.Message,"未能移除组件"); }
@@ -311,8 +422,28 @@ public partial class MainWindow
             try
             {
                 panel.IsEnabled=false;
-                await LaunchTunnel(window,TunnelFiles.Client(root),id.Text.Trim(),key);
+                string secret=key.Password;
+                bool approve=remember.IsChecked==true && trust.IsChecked==true;
+                if(approve && !priorApproval &&
+                    MessageBox.Show(window,"能使用此隧道的人都将获得「"+AiModes[(int)prefs.AiDefault]+"」权限，可能读取隐藏条目。自动执行允许直接修改、删除任务。仅在你独享的隧道上启用。继续吗？",
+                        "信任私人隧道",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes) return;
+                await LaunchTunnel(window,TunnelFiles.Client(root),id.Text.Trim(),secret);
                 if(!window.IsVisible || tunnel==null) return;
+                key.Clear();
+                bool resume=false;
+                prefs.TunnelTrust=Guid.Empty;
+                try
+                {
+                    if(remember.IsChecked==true)
+                    {
+                        prefs.TunnelTrust=TunnelProfile.Save(root,id.Text.Trim(),secret,approve ? prefs.AiDefault : null);
+                        if(approve) trustedLauncher=tunnel;
+                        resume=true;
+                    }
+                    else if(forget.Visibility==Visibility.Visible) File.Delete(TunnelFiles.Profile(root));
+                }
+                catch(Exception) { MessageBox.Show(window,"隧道已启动，但本机配置未能更新。请检查安装目录权限。","ChatGPT"); }
+                SaveResume(resume);
                 window.Close();
             }
             catch(Exception ex) { if(window.IsVisible) MessageBox.Show(window,ex.Message,"隧道未启动"); }

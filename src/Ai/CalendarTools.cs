@@ -81,8 +81,18 @@ public partial class MainWindow
     private object CalendarTool(McpSession session,string name,JsonElement args)
     {
         bool read=name.StartsWith("get_",StringComparison.Ordinal);
+        int epoch=permissionEpoch;
+        var launcher=trustedLauncher;
+        bool trusted=prefs.TunnelTrust!=Guid.Empty && session.FromTunnel(launcher);
+        if(session.PermissionEpoch!=epoch)
+        {
+            session.Permission=null;
+            session.PermissionEpoch=epoch;
+        }
         void CheckAccess()
         {
+            if(epoch!=permissionEpoch || (trusted && (trustedLauncher!=launcher || launcher!.HasExited)))
+                throw new ToolError("权限已变更，请重新授权。");
             if(!session.Connected || closing || privateMode || !prefs.AiAccess || !IsVisible)
                 throw new ToolError("日历不可用，请显示日历并重新连接");
             if(!read && (prefs.AiDefault==AiPermission.ReadOnly || session.Permission==AiPermission.ReadOnly))
@@ -93,7 +103,7 @@ public partial class MainWindow
                 throw new ToolError("日历正在编辑，请稍后再试");
         }
         CheckAccess();
-        if(session.Permission==null)
+        if(!trusted && session.Permission==null)
         {
             if(!ReviewAi(session,"选择本次连接的权限",
                 $"客户端自报名称为 {session.Client}。仅允许你主动发起的连接。\n"+
@@ -112,7 +122,7 @@ public partial class MainWindow
         var date=today;
         object Save(Agenda next,string action,string preview,object result)
         {
-            if(session.Permission!=AiPermission.Automatic && !ReviewAi(session,action,preview,"确认修改"))
+            if((trusted ? prefs.AiDefault : session.Permission)!=AiPermission.Automatic && !ReviewAi(session,action,preview,"确认修改"))
                 throw new ToolError("已取消，未修改");
             CheckAccess();
             if(!ReferenceEquals(before,agenda) || notesDirty || today!=date || today!=Dates.Today)

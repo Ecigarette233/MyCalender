@@ -35,6 +35,26 @@ internal sealed class McpPipe : IDisposable
     [DllImport("kernel32.dll")]
     private static extern bool GetNamedPipeServerProcessId(SafePipeHandle pipe,out int pid);
 
+    // PROCESS_BASIC_INFORMATION ends with the inherited process ID on Windows x64.
+    [DllImport("ntdll.dll")]
+    private static extern int NtQueryInformationProcess(IntPtr process,int informationClass,
+        [Out] IntPtr[] info,int length,out int returned);
+
+    internal static bool LaunchedBy(Process peer,Process? launcher)
+    {
+        if(launcher==null) return false;
+        try
+        {
+            var info=new IntPtr[6];
+            int bytes=info.Length*IntPtr.Size;
+            return !peer.HasExited && !launcher.HasExited &&
+                NtQueryInformationProcess(peer.Handle,0,info,bytes,out int size)==0 && size==bytes &&
+                info[5].ToInt64()==launcher.Id && peer.StartTime>=launcher.StartTime;
+        }
+        catch(Exception e) when(e is InvalidOperationException or System.ComponentModel.Win32Exception or EntryPointNotFoundException)
+        { return false; }
+    }
+
     private static bool SameProgram(int pid)
     {
         using var peer=Process.GetProcessById(pid);
@@ -95,7 +115,7 @@ internal sealed class McpPipe : IDisposable
             {
                 if(!GetNamedPipeClientProcessId(pipe.SafePipeHandle,out int pid) || !SameProgram(pid)) return;
                 using var peer=Process.GetProcessById(pid);
-                var session=new McpSession(()=>!token.IsCancellationRequested && !peer.HasExited);
+                var session=new McpSession(()=>!token.IsCancellationRequested && !peer.HasExited,peer);
                 using var reader=new StreamReader(pipe,new UTF8Encoding(false,true),false,4096,true);
                 using var writer=new StreamWriter(pipe,new UTF8Encoding(false),4096,true) { AutoFlush=true,NewLine="\n" };
                 var buffer=new char[4096];

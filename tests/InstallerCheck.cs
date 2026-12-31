@@ -74,6 +74,7 @@ internal static class InstallerCheck
             if(!TunnelFiles.Remove(program) || Directory.Exists(Path.Combine(program,"Plugins")))
                 throw new Exception("Component removal failed");
             TunnelPackage.Import(program,copy,default);
+            TunnelProfile.Save(program,"tunnel_test","mock-only",AiPermission.ReadOnly);
             if(!File.Exists(copy)) throw new Exception("Import modified source");
             Console.WriteLine("Official component download, verification, removal and local import OK");
         }
@@ -173,14 +174,15 @@ internal static class InstallerCheck
         File.WriteAllBytes(picture,[1,2,3]);
         var unrelated=Path.Combine(data,NoteImages.Name(new string('a',64)));
         File.WriteAllText(unrelated,"keep");
-        if(online && !File.Exists(client)) throw new Exception("Upgrade lost optional component");
+        if(online && (!File.Exists(client) || TunnelProfile.Load(program) is not {Id:"tunnel_test",Key:"mock-only",Permission:AiPermission.ReadOnly}))
+            throw new Exception("Upgrade lost optional component or saved profile");
         if(!online)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(client)!);
             File.WriteAllText(client,"unrelated");
         }
         remove(program,desktop,null);
-        if(online ? File.Exists(client) : File.ReadAllText(client)!="unrelated")
+        if(online ? File.Exists(client) || File.Exists(TunnelFiles.Profile(program)) : File.ReadAllText(client)!="unrelated")
             throw new Exception("Uninstaller did not respect component ownership");
         Console.WriteLine("Selective component cleanup OK");
         if (!File.Exists(picture) || File.Exists(link) || File.Exists(Path.Combine(program,"MyCalender.exe")) ||

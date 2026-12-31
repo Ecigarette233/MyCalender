@@ -72,6 +72,8 @@ internal sealed record Settings
     public bool Reminders { get; set; } = true;
     public bool Rollover { get; set; }
     public bool AiAccess { get; set; } = true;
+    public bool ResumeTunnel { get; set; }
+    public Guid TunnelTrust { get; set; }
     public AiPermission AiDefault { get; set; } = AiPermission.Confirm;
 }
 

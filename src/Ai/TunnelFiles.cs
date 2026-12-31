@@ -39,10 +39,21 @@ namespace MyCalender
             return stream.Length==Size && Digest(stream)==ClientHash;
         }
 
+        internal static string Profile(string root)
+        {
+            string path=Path.Combine(Path.GetDirectoryName(Client(root)) ?? root,"mycalender-tunnel.dat");
+            if(File.Exists(path) && ((File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0 ||
+                new FileInfo(path).Length>32768 || !File.ReadAllText(path).StartsWith("MyCalender1:",StringComparison.Ordinal)))
+                throw new IOException("连接配置文件异常，未修改。");
+            return path;
+        }
+
         // Leave unrelated files, modified binaries and linked directories alone.
         internal static bool Remove(string root)
         {
             string file=Client(root);
+            string profile=Profile(root);
+            if(File.Exists(profile)) File.Delete(profile);
             if(!File.Exists(file)) return true;
             using(var input=File.OpenRead(file))
                 if(!Valid(input)) return false;

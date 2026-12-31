@@ -45,9 +45,28 @@ public partial class MainWindow
         }
         // Only consecutive floating pages share dates with unchanged styling and event targets.
         var previous=paging && prefs.View is 0 or 3 ? new Dictionary<DateTime,Border>(cells) : null;
+        // A plain day number is identical across full months. Reuse only empty,
+        // ordinary cells; task rows and holiday headers carry date-specific state.
+        Border?[]? plain=null;
+        if(paging && full && prefs.MonthGap)
+        {
+            plain=new Border?[32];
+            foreach(var pair in cells)
+                if(pair.Value.Child is TextBlock && pair.Key!=today && !pair.Value.IsMouseOver)
+                    plain[pair.Key.Day]=pair.Value;
+        }
+        foreach(var cell in cells.Values)
+            if(cell.ToolTip is ToolTip {IsOpen:true} open) open.IsOpen=false;
         cells.Clear();
         // The first children are weekday captions. Only the sliding day view shifts them on paging.
-        if(paging && prefs.View!=3 && Days.ColumnDefinitions.Count==columns+offset)
+        if(previous!=null && prefs.View==0 && Days.ColumnDefinitions.Count==columns+offset)
+        {
+            // Retain overlapping weeks in the visual tree, moving only their grid rows.
+            for(int i=Days.Children.Count-1;i>=columns;i--)
+                if(Days.Children[i] is not Border {Tag:DateTime d} || d<visibleStart || d>visibleEnd)
+                    Days.Children.RemoveAt(i);
+        }
+        else if(paging && prefs.View!=3 && Days.ColumnDefinitions.Count==columns+offset)
             Days.Children.RemoveRange(columns,Days.Children.Count-columns);
         else
         {
@@ -111,7 +130,18 @@ public partial class MainWindow
                 {
                     existing.Margin=CellMargin(c+offset,r+1);
                     cells.Add(date,existing);
-                    Add(Days,existing,c+offset,r+1);
+                    if(existing.Parent==Days) Grid.SetRow(existing,r+1);
+                    else Add(Days,existing,c+offset,r+1);
+                    continue;
+                }
+                if(plain?[date.Day] is Border reused && date!=today &&
+                    (!prefs.Holidays || holidays.Get(date)==null) && (privateMode || agenda.Tasks.Count==0 || !OnDay(date).Any()))
+                {
+                    reused.Tag=date;
+                    reused.Margin=CellMargin(c+offset,r+1);
+                    reused.Background=CellBackground(date);
+                    cells.Add(date,reused);
+                    Add(Days,reused,c+offset,r+1);
                     continue;
                 }
                 var cell = NewCell(date,c+offset,r+1);
@@ -201,7 +231,7 @@ public partial class MainWindow
         bool current = date == today;
         var cell = new Border
         {
-            Background = CellBackground(date),
+            Tag=date, Background = CellBackground(date),
             Margin = CellMargin(column,row),
             ClipToBounds = true, AllowDrop = true
         };
@@ -209,9 +239,9 @@ public partial class MainWindow
         {
             if (e.ClickCount != 2) return;
             e.Handled = true;
-            Edit(date,cell);
+            Edit((DateTime)cell.Tag,cell);
         };
-        cell.MouseRightButtonUp += (_,e) => { e.Handled = true; DayMenu(date,cell); };
+        cell.MouseRightButtonUp += (_,e) => { e.Handled = true; DayMenu((DateTime)cell.Tag,cell); };
         // Keep the outline inside the cell without reserving a transparent border on normal days.
         void Outline(Brush? color)
         {
@@ -233,7 +263,7 @@ public partial class MainWindow
         cell.PreviewDrop += (_,_) => Outline(normal);
         cell.Drop += (_,e) =>
         {
-            if (dragged != null) Move(dragged,dragDate,date,null,e.KeyStates.HasFlag(DragDropKeyStates.ControlKey));
+            if (dragged != null) Move(dragged,dragDate,(DateTime)cell.Tag,null,e.KeyStates.HasFlag(DragDropKeyStates.ControlKey));
             e.Handled = true;
         };
         return cell;
@@ -241,6 +271,8 @@ public partial class MainWindow
 
     private void Fill(Border cell, DateTime day)
     {
+        if(cell.ToolTip is ToolTip old) old.IsOpen=false;
+        cell.ToolTip=null;
         var label = Label(day.Day.ToString(),prefs.DaySize,foreground);
         if (prefs.View == 1 && day.Month != focus.Month) label.Opacity = .55;
         if (day==today) label.FontWeight=FontWeights.Bold;
@@ -288,6 +320,14 @@ public partial class MainWindow
             list.Children.Add(Row(task,day,list.Children.Count+1,cell));
         }
         if (list==null) return;
+        var preview=new ToolTip {Content=" ",MaxWidth=380,Padding=new Thickness(12,8,12,8),
+            Background=Paint("#F9FBFC"),Foreground=Paint("#20323D"),BorderBrush=Paint("#CFDADF")};
+        preview.Opened+=(_,_)=>{
+            if(privateMode) { preview.IsOpen=false; return; }
+            if(preview.Content is string) preview.Content=DayPreview(list);
+        };
+        cell.ToolTip=preview;
+        ToolTipService.SetShowDuration(cell,30000);
         var body = new Grid();
         body.RowDefinitions.Add(new RowDefinition { Height=GridLength.Auto });
         body.RowDefinitions.Add(new RowDefinition());
@@ -299,6 +339,12 @@ public partial class MainWindow
             VerticalScrollBarVisibility=ScrollBarVisibility.Hidden };
         scroll.PreviewMouseWheel+=(_,e)=>{if(scroll.ScrollableHeight<=0) PageWheel(scroll,e);};
         Add(body,scroll,0,1);
+    }
+
+    private static TextBlock DayPreview(StackPanel list)
+    {
+        var lines=list.Children.Cast<DockPanel>().Select(row=>((TextBlock)row.Children[row.Children.Count-1]).Text);
+        return new TextBlock {Text=string.Join("\n",lines),TextWrapping=TextWrapping.Wrap,FontSize=13,LineHeight=21};
     }
 
     private string Prefix(int index) => prefs.Bullet switch { 1 => index+". ", 2 => "•  ", _ => "" };
@@ -320,7 +366,6 @@ public partial class MainWindow
         text.TextWrapping = prefs.OneLine ? TextWrapping.NoWrap : TextWrapping.Wrap;
         text.FontWeight = task.Bold ? FontWeights.Bold : FontWeights.Normal;
         if (done && prefs.Strike) text.TextDecorations = TextDecorations.Strikethrough;
-        text.ToolTip = task.Title;
         row.Children.Add(text);
         row.MouseRightButtonUp += (_,e) => { e.Handled = true; TaskMenu(task,day,cell); };
         Point? origin = null;
