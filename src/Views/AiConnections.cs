@@ -1,7 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
-using System.Security.Cryptography;
+using System.Threading;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows;
@@ -121,8 +121,7 @@ public partial class MainWindow
     private void StartClient(string file,ProcessStartInfo info,PasswordBox key,TunnelMonitor diagnostics)
     {
         using var input=File.OpenRead(file);
-        using var sha=SHA256.Create();
-        if(BitConverter.ToString(sha.ComputeHash(input)).Replace("-","")!="C1A06B0EE0F6F5C50EEF66069D97A1936188420717F20F9461E39D5F127932A4")
+        if(!TunnelFiles.Valid(input))
             throw new IOException("文件校验未通过。请选择官方 v0.0.23 Windows x64 压缩包中的 tunnel-client.exe。");
         info.EnvironmentVariables["CONTROL_PLANE_API_KEY"]=key.Password;
         key.Clear();
@@ -142,55 +141,185 @@ public partial class MainWindow
 
     private void ChatSetup(Window owner)
     {
-        var window=Sheet(owner,"ChatGPT · 普通聊天",492,422);
+        var window=Sheet(owner,"ChatGPT 连接",496,456);
         window.Background=owner.Background;
         window.Foreground=owner.Foreground;
         window.BorderBrush=owner.BorderBrush;
-        foreach(string resource in new[]{"ButtonInk","ButtonHover","ButtonDown","FieldInk","FieldFill","FieldBorder","TextInputFill"})
+        foreach(string resource in new[]{"ButtonInk","ButtonHover","ButtonDown","FieldInk","FieldFill","FieldBorder","TextInputFill","ScrollThumb"})
             window.Resources[resource]=owner.FindResource(resource);
-        var panel=new StackPanel { Background=System.Windows.Media.Brushes.White };
-        Frame(window,window.Title).Children.Add(new ScrollViewer {Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
-        void Text(string text) => panel.Children.Add(new TextBlock {Text=text,Foreground=window.Foreground,
-            Margin=new Thickness(12,8,12,4),TextWrapping=TextWrapping.Wrap,LineHeight=20});
+        window.Resources[SystemParameters.VerticalScrollBarWidthKey]=8.0;
+        var panel=new StackPanel {Margin=new Thickness(18,14,18,12)};
+        var scroll=new ScrollViewer {Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+        Frame(window,window.Title).Children.Add(new Border {Child=scroll,Background=System.Windows.Media.Brushes.White});
+        var muted=Paint("#54646B");
+        var accent=Paint("#00776F");
+        TextBlock Text(string text,bool title=false) => new() {
+            Text=text,Foreground=title ? window.Foreground : muted,FontSize=title ? 14 : 13,
+            FontWeight=title ? FontWeights.SemiBold : FontWeights.Normal,
+            Margin=new Thickness(0,5,0,5),TextWrapping=TextWrapping.Wrap,LineHeight=20};
+        Button Primary(string text)=>new() {Content=text,Background=accent,Foreground=System.Windows.Media.Brushes.White};
         Button Link(string title,string url)=>Button(title,()=>{
             try { Process.Start(new ProcessStartInfo(url) {UseShellExecute=true}); }
             catch(Exception) { MessageBox.Show(window,url,title); }
         });
-        Text("1. 仅使用你独享的隧道。需有 ChatGPT 自定义 MCP 权限。下载官方 Windows x64 客户端并解压。");
-        panel.Children.Add(new WrapPanel {Children={
-            Link("下载客户端","https://github.com/openai/tunnel-client/releases/download/v0.0.23/tunnel-client-v0.0.23-windows-amd64.zip"),
-            Link("创建隧道","https://platform.openai.com/settings/organization/tunnels"),
-            Link("运行密钥","https://platform.openai.com/settings/organization/api-keys")}});
-        Text("2. 隧道 ID");
-        var id=new TextBox { Margin=new Thickness(12,0,12,0),Height=29,Padding=new Thickness(5,3,5,3) };
-        panel.Children.Add(id);
-        Text("运行密钥仅供本次连接使用，请勿粘贴到聊天中。");
+        var root=AppContext.BaseDirectory;
+        var state=Text("连接组件",true);
+        var help=new Button {Content="接入教程",Foreground=accent};
+        DockPanel.SetDock(help,Dock.Right);
+        panel.Children.Add(new DockPanel {Children={help,state}});
+        var detail=Text("");
+        panel.Children.Add(detail);
+        var download=Primary("下载组件");
+        var import=new Button {Content="从本地导入"};
+        var remove=new Button {Content="移除组件"};
+        var cancel=new Button {Content="取消下载"};
+        panel.Children.Add(new WrapPanel {Children={download,import,remove,cancel}});
+        var form=new StackPanel {Margin=new Thickness(0,10,0,0)};
+        panel.Children.Add(form);
+        var id=new TextBox {Height=30,Padding=new Thickness(6,3,6,3)};
         var key=new PasswordBox { Margin=id.Margin,Height=id.Height,Padding=id.Padding,Foreground=window.Foreground,
             BorderBrush=window.BorderBrush,Background=System.Windows.Media.Brushes.White };
-        panel.Children.Add(key);
-        var start=new Button {Content="选择 tunnel-client.exe 并启动"};
-        start.Click+=async (_,_)=>{
-            if(aiPipe==null || !prefs.AiAccess || privateMode || closing) return;
-            var picker=new OpenFileDialog {Filter="官方客户端|tunnel-client.exe",Title="选择解压后的 tunnel-client.exe"};
-            if(picker.ShowDialog(window)!=true) return;
+        var start=Primary("连接 ChatGPT");
+        form.Children.Add(Text("隧道 ID"));
+        form.Children.Add(id);
+        form.Children.Add(Text("运行密钥"));
+        form.Children.Add(key);
+        form.Children.Add(Text("仅用于本次连接，不保存密钥。请使用私人隧道。"));
+        form.Children.Add(new WrapPanel {Margin=new Thickness(0,6,0,0),Children={start,
+            Link("创建隧道","https://platform.openai.com/settings/organization/tunnels"),
+            Link("获取密钥","https://platform.openai.com/settings/organization/api-keys")}});
+
+        var guide=new StackPanel {Visibility=Visibility.Collapsed};
+        panel.Children.Add(guide);
+        void Step(string heading,string description,Button link)
+        {
+            guide.Children.Add(Text(heading,true));
+            guide.Children.Add(Text(description));
+            link.HorizontalAlignment=HorizontalAlignment.Left;
+            link.Foreground=accent;
+            guide.Children.Add(link);
+        }
+        Step("1   确认权限","在 ChatGPT 插件页点「添加 → 添加自定义 MCP 服务器」，确认可以选择「隧道」。没有此选项，请先检查工作区权限。",
+            Link("打开 ChatGPT 插件","https://chatgpt.com/plugins"));
+        Step("2   准备组件","点击上方「下载组件」。如果下载失败，可手动下载官方压缩包，解压后导入 tunnel-client.exe。使用 Codex 可跳过整个教程。",
+            Link("手动下载官方压缩包",TunnelPackage.Source));
+        Step("3   创建私人隧道","将隧道关联到自己的 ChatGPT 工作区，复制以 tunnel_ 开头的 ID。已有私人隧道可复用。请勿共享隧道或密钥。",
+            Link("管理隧道","https://platform.openai.com/settings/organization/tunnels"));
+        Step("4   连接日历","在同一组织创建受限密钥，使用 Tunnels 的 Read 和 Use 权限。返回连接页，填入 ID 和密钥并点击连接。等设置显示「隧道已连接」。",
+            Link("管理密钥","https://platform.openai.com/settings/organization/api-keys"));
+        Step("5   验证普通聊天","回到 ChatGPT 添加自定义 MCP 服务器，名称填 MyCalender，选择同一私人隧道。仅在独享时选择无身份验证。安装后在新对话中输入 @ 选择插件，询问「今天有什么任务？」。在日历中先选「仅查看」。",
+            Link("查看官方接入说明","https://developers.openai.com/plugins/deploy/connect-chatgpt"));
+        var intro=Text("仅用于 ChatGPT 普通聊天。日历和 Codex 无需此组件。\n下载前请确认账号支持自定义 MCP 服务器和私人隧道。");
+        intro.Margin=new Thickness(0,16,0,0);
+        panel.Children.Add(intro);
+        bool installed=false;
+        CancellationTokenSource? transfer=null;
+        void Layout()
+        {
+            bool show=guide.Visibility==Visibility.Visible;
+            help.Content=show ? "返回连接" : "接入教程";
+            form.Visibility=installed && !show ? Visibility.Visible : Visibility.Collapsed;
+            intro.Visibility=!installed && !show ? Visibility.Visible : Visibility.Collapsed;
+            var area=WorkArea(window.IsVisible ? window : owner);
+            window.Height=Math.Min(area.Height,show ? 540 : installed ? 416 : 258);
+            if(window.IsVisible && window.Top+window.Height>area.Bottom) window.Top=area.Bottom-window.Height;
+            scroll.ScrollToTop();
+        }
+        void Display()
+        {
+            bool busy=transfer!=null;
+            state.Text=busy ? "正在安装组件" : installed ? "连接组件已安装" : "连接组件未安装";
+            detail.Text=installed ? "OpenAI tunnel-client   ·   v0.0.23   ·   25.7 MiB" :
+                "从 OpenAI 官方仓库下载约 9.44 MiB，安装后占用 25.7 MiB。";
+            download.Visibility=import.Visibility=installed || busy ? Visibility.Collapsed : Visibility.Visible;
+            cancel.Visibility=busy ? Visibility.Visible : Visibility.Collapsed;
+            remove.Visibility=installed && !busy ? Visibility.Visible : Visibility.Collapsed;
+            Layout();
+        }
+        help.Click+=(_,_)=>{
+            guide.Visibility=guide.Visibility==Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+            Layout();
+        };
+        void Detect()
+        {
+            try { installed=File.Exists(TunnelFiles.Client(root)); Display(); }
+            catch(Exception ex) when(ex is IOException or UnauthorizedAccessException)
+            {
+                Display();
+                download.IsEnabled=import.IsEnabled=false;
+                detail.Text=ex.Message;
+            }
+        }
+        Detect();
+        async Task Install(string? source)
+        {
+            if(transfer!=null) return;
+            using var job=transfer=new CancellationTokenSource();
+            var progress=new Progress<int>(value=>{
+                if(transfer==job) detail.Text=value==100 ? "正在校验组件…" : $"正在下载   {value}%";
+            });
+            Display();
+            detail.Text=source==null ? "正在连接 GitHub…" : "正在校验组件…";
+            cancel.Content=source==null ? "取消下载" : "取消导入";
+            string? error=null;
             try
             {
-                start.IsEnabled=id.IsEnabled=key.IsEnabled=false;
-                await LaunchTunnel(window,picker.FileName,id.Text.Trim(),key);
+                if(source==null) await Task.Run(()=>TunnelPackage.Download(root,progress,job.Token));
+                else await Task.Run(()=>TunnelPackage.Import(root,source,job.Token));
+                guide.Visibility=Visibility.Collapsed;
+            }
+            catch(Exception ex)
+            {
+                if(!job.IsCancellationRequested) error=ex switch {
+                    UnauthorizedAccessException=>"无法写入安装目录，请确认该文件夹可写。",
+                    InvalidDataException=>ex.Message,
+                    IOException=>ex.Message,
+                    _=>"下载失败，请检查网络后重试，或在教程中选择手动下载。"
+                };
+            }
+            finally
+            {
+                transfer=null;
+                if(window.IsVisible)
+                {
+                    Detect();
+                    if(error!=null) detail.Text=error;
+                }
+            }
+        }
+        download.Click+=async (_,_)=>await Install(null);
+        import.Click+=async (_,_)=>{
+            var picker=new OpenFileDialog {Filter="官方客户端|tunnel-client.exe",Title="导入官方 v0.0.23 Windows x64 客户端"};
+            if(picker.ShowDialog(window)==true) await Install(picker.FileName);
+        };
+        cancel.Click+=(_,_)=>transfer?.Cancel();
+        remove.Click+=async (_,_)=>{
+            if(MessageBox.Show(window,"移除本机 ChatGPT 连接组件？日历数据和 Codex 不受影响。","移除组件",
+                MessageBoxButton.OKCancel,MessageBoxImage.Question,MessageBoxResult.Cancel)!=MessageBoxResult.OK) return;
+            panel.IsEnabled=false;
+            try
+            {
+                if(!await Task.Run(()=>TunnelFiles.Remove(root))) throw new IOException("文件已变更，未删除。请检查安装目录下的 Plugins\\ChatGPT。");
+                key.Clear();
+                Detect();
+            }
+            catch(Exception ex) { if(window.IsVisible) MessageBox.Show(window,ex.Message,"未能移除组件"); }
+            finally { panel.IsEnabled=true; }
+        };
+        start.Click+=async (_,_)=>{
+            if(aiPipe==null || !prefs.AiAccess || privateMode || closing) return;
+            try
+            {
+                panel.IsEnabled=false;
+                await LaunchTunnel(window,TunnelFiles.Client(root),id.Text.Trim(),key);
                 if(!window.IsVisible || tunnel==null) return;
                 window.Close();
             }
             catch(Exception ex) { if(window.IsVisible) MessageBox.Show(window,ex.Message,"隧道未启动"); }
-            finally { start.IsEnabled=id.IsEnabled=key.IsEnabled=true; }
+            finally { panel.IsEnabled=true; }
         };
-        start.Background=Paint("#00776F");
-        start.Foreground=System.Windows.Media.Brushes.White;
-        start.Margin=new Thickness(12,12,12,4);
-        panel.Children.Add(start);
-        Text("3. 等连接状态显示「隧道已连接」，再在 ChatGPT 插件中添加自定义 MCP 服务并选同一隧道。代理变更后请重启隧道。");
-        panel.Children.Add(Link("打开 ChatGPT 插件","https://chatgpt.com/plugins"));
         window.PreviewKeyDown+=(_,e)=>{if(e.Key==System.Windows.Input.Key.Escape) window.Close();};
-        window.Closed+=(_,_)=>key.Clear();
+        window.Closed+=(_,_)=>{transfer?.Cancel();key.Clear();};
         window.ShowDialog();
     }
 }

@@ -18,7 +18,7 @@ Get-ChildItem -LiteralPath $stage -File -Recurse | ForEach-Object {
     $_.FullName.Substring($stage.Length+1)
 } | Set-Content -LiteralPath $manifest -Encoding UTF8
 $common = @('/nologo','/target:winexe','/platform:x64','/codepage:65001','/optimize','/win32icon:src\Assets\MyCalender.ico')
-& $compiler @common /resource:installer\Finish.ps1,finish "/resource:$manifest,files" "/out:$stage\Uninstall.exe" installer\Uninstall.cs installer\Shortcut.cs installer\Dialog.cs
+& $compiler @common /resource:installer\Finish.ps1,finish "/resource:$manifest,files" "/out:$stage\Uninstall.exe" installer\Uninstall.cs installer\Shortcut.cs installer\Dialog.cs src\Ai\TunnelFiles.cs
 if ($LASTEXITCODE) { throw 'Uninstaller compilation failed' }
 Remove-Item -LiteralPath $manifest
 $zip = "$stage.zip"

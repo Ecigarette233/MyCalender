@@ -38,7 +38,7 @@ internal static class Checks
                 if(args.ElementAtOrDefault(1)=="--verify-download")
                     Console.WriteLine("Verified release bytes: "+Updates.Download(latest).GetAwaiter().GetResult().Length);
             }
-            else InstallerCheck.Run(root,args[0],args.ElementAtOrDefault(1));
+            else InstallerCheck.Run(root,args[0],args.ElementAtOrDefault(1),args.ElementAtOrDefault(2)=="--check-tunnel-package");
             // Only the isolated, randomly named test workspace belongs to this run.
             File.Delete(location);
             Directory.Delete(root,true);
@@ -733,17 +733,26 @@ public partial class MainWindow
                     Has("配置 Codex") && Has("连接 ChatGPT") && Has("测试本机"),"local and ChatGPT MCP controls");
                 Check(Has("本机提醒") && Has("启动软件时检查 GitHub 更新") && Has("导出存档") && Has("导入存档"),"general settings");
                 Snapshot(settings,"general");
-                Dispatcher.InvokeAsync(()=>{
-                    var popup=settings.OwnedWindows.Cast<Window>().Single(w=>w.Title=="ChatGPT · 普通聊天");
+                var chatCheck=Dispatcher.InvokeAsync(()=>{
+                    var popup=settings.OwnedWindows.Cast<Window>().Single(w=>w.Title=="ChatGPT 连接");
                     try
                     {
                         popup.UpdateLayout();
                         Check(Controls<PasswordBox>(popup).Single().Password.Length==0,"no saved ChatGPT runtime key");
+                        bool Visible(string label)=>Controls<Button>(popup).Any(b=>b.IsVisible && (string?)b.Content==label);
+                        Check(Visible("下载组件") && Visible("从本地导入") && !Visible("连接 ChatGPT"),"ChatGPT component is opt-in");
                         Snapshot(popup,"ai-chatgpt");
+                        Click(popup,"接入教程");
+                        popup.UpdateLayout();
+                        Check(Visible("管理隧道") && Visible("管理密钥"),"setup guide accessible offline");
+                        Snapshot(popup,"ai-guide");
+                        Click(popup,"返回连接");
+                        Check(!Visible("管理密钥"),"close setup guide");
                     }
                     finally { popup.Close(); }
                 },System.Windows.Threading.DispatcherPriority.Loaded);
                 ChatSetup(settings);
+                chatCheck.Task.GetAwaiter().GetResult();
                 Click(settings,"关于");
                 Check(Has("检查更新") && Has("使用帮助") && Has("任务编辑") && Has("日历操作") &&
                     Has("Ctrl+Enter") && Has("开源许可"),"version and help");

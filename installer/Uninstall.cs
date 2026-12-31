@@ -154,6 +154,9 @@ namespace MyCalenderSetup
                         throw new IOException("无法确认 "+name+" 属于 MyCalender，请取消勾选删除数据后再卸载。");
                 }
             }
+            try { MyCalender.TunnelFiles.Remove(program); }
+            catch(IOException) { /* Leave linked or locked components untouched. */ }
+            catch(UnauthorizedAccessException) { }
             Shortcut.Remove(desktop,program);
             // Only the files embedded in this build's manifest belong to the installer.
             using (var reader=new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("files")))

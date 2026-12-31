@@ -27,7 +27,7 @@ internal static class InstallerCheck
     }
 
     // Exercise the installer built by this repository without launching its interactive form.
-    public static void Run(string root, string package,string? prior=null)
+    public static void Run(string root, string package,string? prior=null,bool online=false)
     {
         var payload=File.ReadAllBytes(package);
         var digest=File.ReadAllText(package+".sha256");
@@ -59,6 +59,24 @@ internal static class InstallerCheck
         }
         Reject(Path.Combine(program,"data"));
         install(program,data);
+        string client=TunnelFiles.Client(program);
+        if(Directory.Exists(Path.Combine(program,"Plugins")) || File.Exists(client) || payload.Length>=1000000)
+            throw new Exception("Base installer must stay under 1 MB without optional components");
+        Console.WriteLine("Lightweight default installation OK");
+        if(online)
+        {
+            var progress=new Progress<int>();
+            System.Threading.Tasks.Task.Run(()=>TunnelPackage.Download(program,progress,default)).GetAwaiter().GetResult();
+            using(var file=File.OpenRead(client))
+                if(!TunnelFiles.Valid(file)) throw new Exception("Unexpected downloaded file");
+            string copy=Path.Combine(root,"official.exe");
+            File.Copy(client,copy);
+            if(!TunnelFiles.Remove(program) || Directory.Exists(Path.Combine(program,"Plugins")))
+                throw new Exception("Component removal failed");
+            TunnelPackage.Import(program,copy,default);
+            if(!File.Exists(copy)) throw new Exception("Import modified source");
+            Console.WriteLine("Official component download, verification, removal and local import OK");
+        }
         // Simulate a running instance rather than relying on the desktop session.
         bool isolated;
         using(var running=new System.Threading.Mutex(false,@"Local\MyCalender.Desktop",out isolated))
@@ -155,7 +173,16 @@ internal static class InstallerCheck
         File.WriteAllBytes(picture,[1,2,3]);
         var unrelated=Path.Combine(data,NoteImages.Name(new string('a',64)));
         File.WriteAllText(unrelated,"keep");
+        if(online && !File.Exists(client)) throw new Exception("Upgrade lost optional component");
+        if(!online)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(client)!);
+            File.WriteAllText(client,"unrelated");
+        }
         remove(program,desktop,null);
+        if(online ? File.Exists(client) : File.ReadAllText(client)!="unrelated")
+            throw new Exception("Uninstaller did not respect component ownership");
+        Console.WriteLine("Selective component cleanup OK");
         if (!File.Exists(picture) || File.Exists(link) || File.Exists(Path.Combine(program,"MyCalender.exe")) ||
             !File.Exists(Path.Combine(program,"keep.txt")) || File.ReadAllText(tasks)!=sample)
             throw new Exception("Uninstall should preserve calendar and unrelated files");

@@ -6,13 +6,18 @@
 
 1. 先检查 [ChatGPT 插件](https://chatgpt.com/plugins) 中是否能添加自定义 MCP 服务、选择 Tunnel。需要相应的账号及工作区权限。若无此选项，桌面端的配置也无法在网页端生效。
 2. 按 [OpenAI 安全隧道指南](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels) 创建专用隧道并关联自己的 ChatGPT 工作区。仅使用自己独享的隧道和具有运行权限的密钥，勿与他人共享。拥有隧道使用权的人可能访问同一连接。不要把密钥发到聊天或截图中。
-3. 打开日历的「连接 ChatGPT」。下载并解压 [官方 Windows x64 客户端 v0.0.23](https://github.com/openai/tunnel-client/releases/tag/v0.0.23)。填入隧道 ID 和运行密钥，选择解压后的 `tunnel-client.exe`。日历核对程序摘要，只通过子进程环境传入密钥，不将其写入设置或命令行。
+3. 在「日历设置 → 通用 → AI 接入 → 连接 ChatGPT」点「下载组件」。看到「连接组件已安装」后，填入隧道 ID 和运行密钥，点击「连接 ChatGPT」。运行密钥需要同一组织下的 Tunnels Read 和 Use 权限。它仅通过子进程环境传递，不保存到设置或命令行。
 4. 等连接状态显示「隧道已连接」，保持日历运行。在 ChatGPT 插件中添加自定义 MCP 服务，选择同一隧道。核对工具后创建并安装私人插件。新对话中输入 @ 选择插件，试着查询今天的任务。[官方接入步骤](https://developers.openai.com/plugins/deploy/connect-chatgpt)
 5. 点击「停止隧道」结束远程接入。断开全部连接、关闭 AI、隐藏日历内容、更改默认权限或正常退出也会停止隧道。下次连接需要重新输入密钥。若意外退出，请确认隧道进程已停止。
 
 启动时沿用 Windows 对 OpenAI API 的代理选择，支持无需内嵌凭据的 HTTP 和 HTTPS 代理。切换网络或修改系统代理后，停止并重新启动隧道。「隧道已连接」表示客户端已成功与 OpenAI 通信，插件权限仍需在普通聊天中实际调用工具验证。
 
-若只能看到旧提示「隧道进程运行中」，请先从托盘退出日历，下载 [v1.5.1 修复版](https://github.com/Ecigarette233/MyCalender/releases/download/v1.5.1/MyCalender-Setup-x64.exe) 覆盖原安装目录。同版本不会触发自动更新。
+### 下载、导入和移除组件
+
+- v1.5.2 起，日历和 Codex 不需要下载 ChatGPT 组件，只有点击「下载组件」才会联网获取。程序从官方压缩包读取约 9.44 MiB，校验压缩内容和可执行文件后，安装到软件目录下的 `Plugins\ChatGPT`，占用约 25.7 MiB。
+- 如果网络不支持分段下载，可在另一台设备下载 [官方 Windows x64 压缩包 v0.0.23](https://github.com/openai/tunnel-client/releases/download/v0.0.23/tunnel-client-v0.0.23-windows-amd64.zip)，解压后用「从本地导入」选择 `tunnel-client.exe`。已有相同版本的用户可直接导入。原文件保持不变。
+- 若提示目录不可写，请检查安装目录的写入权限。若提示校验失败，请重新获取指定版本的官方文件。
+- 不再使用时，先停止隧道，再到连接页点「移除组件」。升级保留组件，卸载会清理已验证的组件，保留其他文件。
 
 ## Codex 和本机客户端
 

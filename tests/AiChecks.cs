@@ -57,6 +57,20 @@ public partial class MainWindow
 
     private void CheckTunnel()
     {
+        string home=Path.Combine(Storage.Folder,"optional");
+        Directory.CreateDirectory(home);
+        string sample=Path.Combine(home,"invalid.exe");
+        using(var f=File.Create(sample)) f.SetLength(TunnelFiles.Size);
+        bool invalid=false;
+        try { TunnelPackage.Import(home,sample,default); }
+        catch(InvalidDataException) { invalid=true; }
+        Check(invalid && !File.Exists(TunnelFiles.Client(home)) && Directory.GetFiles(home).Length==1,
+            "untrusted client rejected without partial installation");
+        bool cancelled=false;
+        try { TunnelPackage.Import(home,sample,new System.Threading.CancellationToken(true)); }
+        catch(OperationCanceledException) { cancelled=true; }
+        File.Delete(sample);
+        Check(cancelled && Directory.GetFileSystemEntries(home).Length==0,"cancelled import leaves no files");
         var start=TunnelStart("client.exe","tunnel_test");
         TunnelMonitor.ApplyProxy(start,new System.Net.WebProxy());
         Check(!start.Arguments.Contains("http-proxy"),"direct connections preserved");
