@@ -37,6 +37,15 @@ public partial class MainWindow
         catch(ArgumentException) { rejected=true; }
         Check(rejected,"invalid tunnel ID rejected");
         CheckTunnel();
+        var session=new McpSession(()=>true);
+        string Handle(string method)=>session.Handle(JsonSerializer.Serialize(new { jsonrpc="2.0",id=1,method }),
+            (_,_)=>throw new Exception("Unexpected execution"))!;
+        Handle("initialize");
+        session.Handle("""{"jsonrpc":"2.0","method":"notifications/initialized"}""",(_,_)=>new {});
+        session.Permission=AiPermission.Automatic;
+        Check(Handle("initialize").Contains("protocolVersion") && !session.Ready && session.Permission==null &&
+            Handle("tools/call").Contains("-32600"),"reinitialization revokes automatic permission before new handshake");
+        Check(Handle("unsupported").Contains("-32601"),"unknown MCP operations still fail closed");
         StartAi();
         var diagnostic=LocalClients.Probe();
         var frame=new DispatcherFrame();
@@ -192,6 +201,16 @@ public partial class MainWindow
             if(mode==AiPermission.ReadOnly)
             {
                 Call("get_tasks",query,"允许本次连接");
+                var renewed=Request("initialize",new {protocolVersion="2025-06-18",capabilities=new {},clientInfo=new {name="second",version="1"}});
+                input.WriteLine("""{"jsonrpc":"2.0","method":"notifications/initialized"}""");
+                Check(renewed.Text("protocolVersion")=="2025-06-18" &&
+                    Request("resources/list",new {}).GetProperty("resources").GetArrayLength()==0 &&
+                    Request("resources/templates/list",new {}).GetProperty("resourceTemplates").GetArrayLength()==0 &&
+                    Request("prompts/list",new {}).GetProperty("prompts").GetArrayLength()==0 &&
+                    Request("tools/list",new {}).GetProperty("tools").GetArrayLength()==13 && aiPipe!.Connections==1,
+                    "reused stdio bridge supports optional discovery without duplicating connections");
+                Check(Call("get_tasks",new {start="2026-12-30",end="2027-01-04"},"允许本次连接")=="[]",
+                    "cross-year query requests fresh approval after repeated initialize");
                 Call("add_task",new {date,title="禁止写入"},error:true);
                 Check(agenda==saved && Call("get_tasks",query)=="[]","reconnected read-only client cannot inherit automatic writes");
                 return;
