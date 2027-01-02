@@ -80,6 +80,7 @@ public partial class MainWindow
     // Called on the WPF dispatcher. Build a complete candidate before asking for a write.
     private object CalendarTool(McpSession session,string name,JsonElement args)
     {
+        if(monitor!=null && session.FromTunnel(tunnel)) monitor.LastCall=DateTime.Now;
         bool read=name.StartsWith("get_",StringComparison.Ordinal);
         int epoch=permissionEpoch;
         var launcher=trustedLauncher;

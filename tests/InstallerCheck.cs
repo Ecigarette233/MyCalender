@@ -136,9 +136,18 @@ internal static class InstallerCheck
             var oldInstall=(Action<string,string>)previous.GetMethod("Install")!.CreateDelegate(typeof(Action<string,string>));
             var path=Path.Combine(root,"旧版本 app");
             oldInstall(path,data);
+            Directory.CreateDirectory(Path.GetDirectoryName(TunnelFiles.Client(path))!);
+            var grant=TunnelProfile.Save(path,"tunnel_"+new string('a',32),"mock-only",AiPermission.ReadOnly);
+            var resume=new Settings { ResumeTunnel=true,AiDefault=AiPermission.ReadOnly,TunnelTrust=grant };
+            File.WriteAllText(settings,System.Text.Json.JsonSerializer.Serialize(resume));
             var previousProgram=File.ReadAllBytes(Path.Combine(path,"MyCalender.exe"));
             if(select(path,false)!=path) throw new Exception("Old folder not detected");
             upgrade(path,data);
+            var restored=Storage.Parse<Settings>(settings);
+            if(!restored.ResumeTunnel || TunnelProfile.Load(path) is not {Key:"mock-only"} profile || !profile.Approved(restored))
+                throw new Exception("Upgrade lost saved tunnel permission or reconnect preference");
+            Console.WriteLine("Encrypted tunnel profile, permission and reconnect preference preserved OK");
+            File.WriteAllText(settings,options);
             if(AssemblyName.GetAssemblyName(Path.Combine(path,"MyCalender.exe")).Version!=setup.Assembly.GetName().Version ||
                 !File.ReadAllBytes(Path.Combine(path,"MyCalender.exe")).SequenceEqual(File.ReadAllBytes(Path.Combine(program,"MyCalender.exe"))) ||
                 File.ReadAllText(tasks)!=sample || File.ReadAllText(Path.Combine(path,"data.path"))!=data)

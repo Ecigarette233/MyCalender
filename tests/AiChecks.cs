@@ -28,7 +28,7 @@ public partial class MainWindow
         Check(CodexCommand().Contains("Get-AppxPackage OpenAI.Codex") &&
             CodexCommand().Contains("& $cli mcp add mycalender -- '") && CodexCommand().EndsWith("' --mcp"),
             "Codex command resolves Store install outside PATH");
-        var tunnelInfo=TunnelStart("tunnel-client.exe","tunnel_Test123");
+        var tunnelInfo=TunnelStart("tunnel-client.exe","tunnel_test_"+new string('a',32));
         Check(!tunnelInfo.UseShellExecute && tunnelInfo.Arguments.Contains("--mcp.stdio-send-initialized-notification")
             && !tunnelInfo.EnvironmentVariables.ContainsKey("CONTROL_PLANE_API_KEY") &&
             tunnelInfo.Arguments.Contains("127.0.0.1:0"),"private tunnel uses loopback health and no embedded key");
@@ -36,6 +36,10 @@ public partial class MainWindow
         try { TunnelStart("tunnel-client.exe","tunnel_test --other"); }
         catch(ArgumentException) { rejected=true; }
         Check(rejected,"invalid tunnel ID rejected");
+        rejected=false;
+        try { TunnelStart("client.exe","tunnel_short"); }
+        catch(ArgumentException) { rejected=true; }
+        Check(rejected,"reject incomplete ID before storing it or starting a retry loop");
         CheckTunnel();
         var session=new McpSession(()=>true);
         string Handle(string method)=>session.Handle(JsonSerializer.Serialize(new { jsonrpc="2.0",id=1,method }),
@@ -103,14 +107,14 @@ public partial class MainWindow
             !saved.Approved(options with {TunnelTrust=Guid.NewGuid()}),"encrypted grant bound to exact profile and permission");
         Check(saved is {Id:"tunnel_next",Key:"next-key"} && TunnelFiles.Remove(home) &&
             TunnelProfile.Load(home)==null,"replace and forget tunnel profile");
-        var start=TunnelStart("client.exe","tunnel_test");
+        var start=TunnelStart("client.exe","tunnel_"+new string('b',32));
         TunnelMonitor.ApplyProxy(start,new System.Net.WebProxy());
         Check(!start.Arguments.Contains("http-proxy"),"direct connections preserved");
         TunnelMonitor.ApplyProxy(start,new System.Net.WebProxy("http://127.0.0.1:8888"));
         Check(start.Arguments.Contains("--control-plane.http-proxy env:MYCALENDER_PROXY") &&
             !start.Arguments.Contains("8888") && start.EnvironmentVariables["MYCALENDER_PROXY"]=="http://127.0.0.1:8888",
             "proxy for control plane only");
-        var bypass=TunnelStart("client.exe","tunnel_test");
+        var bypass=TunnelStart("client.exe","tunnel_"+new string('b',32));
         TunnelMonitor.ApplyProxy(bypass,new System.Net.WebProxy("http://127.0.0.1:8888",false,new[]{@"api\.openai\.com"}));
         Check(!bypass.Arguments.Contains("http-proxy"),"proxy bypass respected");
         Check(TunnelMonitor.MetricsUrl("http://127.0.0.1:54321\n").AbsolutePath=="/metrics","health file uses loopback metrics");
@@ -125,15 +129,37 @@ public partial class MainWindow
         monitor.Observe("status_code\":401");
         Check(Poll(1,"0").Contains("密钥"),"failed authentication shown");
         Check(!monitor.CanRetry,"no automatic credential retry");
+        var newProxy=TunnelMonitor.ProxyAddress(new System.Net.WebProxy("http://127.0.0.1:8888"));
+        monitor.Observe("connection refused");
+        Check(!monitor.NeedsRestart(newProxy,600),"proxy changes do not retry a rejected key");
         Check(Poll(1,"1.75999999e+09").Contains("已连接"),"successful poll after failure");
         monitor.Observe("i/o timeout");
         Check(monitor.CanRetry,"temporary network outage can recover");
         Check(Poll(2,"1759999990").Contains("超时"),"recent success cannot mask new network error");
+        Check(monitor.NeedsRestart(newProxy) && !monitor.NeedsRestart(null),
+            "recover a failed direct tunnel only when the proxy changed");
+        Check(Poll(2,"1759999999").Contains("已连接") && !monitor.NeedsRestart(newProxy),
+            "a recovered tunnel stays connected");
         Check(Poll(2,"1760000000").Contains("已连接") &&
             monitor.Evaluate("commands_poll_last_successful_timestamp_seconds 1760000000",1760000100).Contains("中断"),
             "reconnect and stale data");
         using var labeled=new TunnelMonitor();
         const string stamp="commands_poll_last_successful_timestamp_seconds";
+        using var stalled=new TunnelMonitor();
+        var direct=TunnelMonitor.ProxyAddress(new System.Net.WebProxy());
+        stalled.Evaluate(stamp+" 0",1000,49);
+        Check(!stalled.NeedsRestart(newProxy),"cold start allows initial long poll");
+        stalled.Evaluate(stamp+" 0",1001,50);
+        Check(stalled.NeedsRestart(newProxy) && !stalled.NeedsRestart(direct,169) && stalled.NeedsRestart(direct,170),
+            "changed proxy recovers promptly, same route gets time to recover");
+        stalled.Evaluate(stamp+" 0\ndispatcher_worker_pool_occupancy{scope=\"test\"} 1",1122,171);
+        Check(!stalled.NeedsRestart(newProxy,500),"never interrupt active command");
+        stalled.Evaluate(stamp+" 0\ncommands_queue_length 1",1123,172);
+        Check(!stalled.NeedsRestart(newProxy,500),"never interrupt queued command");
+        stalled.Evaluate(stamp+" 1124",1124,173);
+        Check(!stalled.NeedsRestart(direct,500),"successful poll clears outage timer");
+        Check(new[]{0,1,2,3,4,100}.Select(TunnelMonitor.RetrySeconds).SequenceEqual(new[]{0,5,15,45,120,120}),
+            "restart backoff is bounded even after repeated exits");
         const string labels="{otel_scope_name=\"sample name\",otel_scope_schema_url=\"\",otel_scope_version=\"\"}";
         string State(string body)=>labeled.Evaluate(body,1798689332);
         string latest=stamp+labels+" 1.798689322e+09\r\n";
@@ -221,7 +247,17 @@ public partial class MainWindow
                 Check(McpPipe.LaunchedBy(bridge,parent) && !McpPipe.LaunchedBy(bridge,bridge),"match actual relay launcher, not reported client name");
                 trustedLauncher=parent;
                 prefs.TunnelTrust=Guid.NewGuid();
-                Check(Call("get_tasks",query)=="[]","trusted parent can query without repeated approval");
+                using(var activity=new TunnelMonitor())
+                {
+                    monitor=activity;
+                    try
+                    {
+                        Check(Call("get_tasks",query)=="[]" && activity.LastCall==null,"local calls do not count as tunnel activity");
+                        tunnel=parent;
+                        Check(Call("get_tasks",query)=="[]" && activity.LastCall!=null,"trusted parent call updates the tunnel activity timestamp");
+                    }
+                    finally { tunnel=null; monitor=null; }
+                }
                 Request("initialize",new {protocolVersion="2025-11-25",clientInfo=new {name="test",version="1"}});
                 input.WriteLine("""{"jsonrpc":"2.0","method":"notifications/initialized"}""");
                 Check(Call("get_tasks",query)=="[]","trusted parent survives repeated initialization");

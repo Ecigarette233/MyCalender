@@ -28,17 +28,19 @@ public partial class MainWindow
     private bool reconnecting;
     private string? tunnelNotice;
 
-    private void AiConnections(Window owner,TextBlock status,Button configure,Button test,Button chat)
+    private void AiConnections(Window owner,TextBlock status,TextBlock activity,Button configure,Button test,Button chat)
     {
         var timer=new DispatcherTimer {Interval=TimeSpan.FromSeconds(3)};
         void Refresh()
         {
             int count=aiPipe?.Connections??0;
             string message=aiPipe==null ? "本机接入已暂停" :
-                count==0 ? "本机等待连接" : $"本机连接 {count}";
+                count==0 ? "本机就绪" : $"本机连接 {count}";
             if(monitor!=null) message+="  ·  "+monitor.State;
             else if(tunnelNotice!=null) message+="  ·  "+tunnelNotice;
             if(status.Text!=message) status.Text=message;
+            activity.Text=monitor==null ? "隧道未运行" : monitor.LastCall is DateTime time
+                ? $"上次收到请求  {time:MM-dd HH:mm:ss}" : "本次连接尚未收到工具调用";
             timer.Interval=TimeSpan.FromSeconds(tunnel==null || monitor?.State.Contains("连接中")==true ? 1 : 5);
             chat.Content=tunnel==null && !reconnecting ? "连接 ChatGPT" : "停止隧道";
             chat.IsEnabled=aiPipe!=null || tunnel!=null;
@@ -107,7 +109,7 @@ public partial class MainWindow
         tunnelNotice=attempt==0 ? "正在恢复隧道" : "等待重连";
         try
         {
-            if(attempt>0) await Task.Delay(TimeSpan.FromSeconds(5*attempt*attempt));
+            if(attempt>0) await Task.Delay(TimeSpan.FromSeconds(TunnelMonitor.RetrySeconds(attempt)));
             if(generation!=tunnelGeneration) return;
             string root=AppContext.BaseDirectory;
             var saved=await Task.Run(()=>TunnelProfile.Load(root));
@@ -140,7 +142,7 @@ public partial class MainWindow
     // Pin the Windows x64 executable from the official v0.0.23 release before passing it a runtime key.
     private static ProcessStartInfo TunnelStart(string file,string id)
     {
-        if(!Regex.IsMatch(id,@"\Atunnel_[a-zA-Z0-9_-]{1,120}\z")) throw new ArgumentException("请填写以 tunnel_ 开头的隧道 ID。");
+        if(!Regex.IsMatch(id,@"\Atunnel_(?:[a-z0-9]{4}_)?[a-z0-9]{32}\z")) throw new ArgumentException("隧道 ID 格式不完整，请从管理页复制完整 ID。");
         string command=McpPipe.Program.Replace('\\','/');
         var info=new ProcessStartInfo(file,"run --control-plane.tunnel-id "+id+
             " --health.listen-addr 127.0.0.1:0 --mcp.stdio-send-initialized-notification"+
@@ -168,8 +170,36 @@ public partial class MainWindow
             StartClient(file,info,key,diagnostics,attempt);
             monitor=diagnostics;
             tunnelNotice=null;
+            _=WatchTunnelRoute(diagnostics);
         }
         finally { if(monitor!=diagnostics) diagnostics.Dispose(); }
+    }
+
+    // The client captures the proxy at launch. Windows may start it before the user's proxy.
+    private async Task WatchTunnelRoute(TunnelMonitor current)
+    {
+        while(current==monitor)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(20));
+            if(current!=monitor || !prefs.ResumeTunnel) return;
+            await current.Refresh();
+            if(current!=monitor || !current.MayRestart || aiPrompt) continue;
+            bool restart;
+            try
+            {
+                var address=await Task.Run(()=>TunnelMonitor.ProxyAddress(System.Net.WebRequest.GetSystemWebProxy()));
+                restart=current.NeedsRestart(address);
+            }
+            catch(Exception)
+            {
+                // Leave the current client running if the new system proxy cannot be resolved.
+                continue;
+            }
+            if(!restart || current!=monitor || !current.MayRestart || aiPrompt ||
+                !prefs.ResumeTunnel || privateMode || closing || !prefs.AiAccess) continue;
+            StopTunnel();
+            await ResumeTunnel();
+        }
     }
 
     private void StartClient(string file,ProcessStartInfo info,string key,TunnelMonitor diagnostics,int attempt)
@@ -188,8 +218,8 @@ public partial class MainWindow
         tunnel.Exited+=(sender,eventArgs)=>Dispatcher.InvokeAsync(()=>{
             if(closing || tunnel!=sender) return;
             StopTunnel();
-            int next=uptime.Elapsed.TotalMinutes>=5 ? 1 : attempt+1;
-            if(prefs.ResumeTunnel && next<=3 && diagnostics.CanRetry) _=ResumeTunnel(next);
+            int next=uptime.Elapsed.TotalMinutes>=5 ? 1 : Math.Min(4,attempt+1);
+            if(prefs.ResumeTunnel && diagnostics.CanRetry) _=ResumeTunnel(next);
             else tunnelNotice="已退出 · "+diagnostics.ExitReason;
         });
         tunnel.EnableRaisingEvents=true;
